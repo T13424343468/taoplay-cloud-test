@@ -4,6 +4,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -45,6 +48,25 @@ jobs:
           }
           main 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
+      - name: Diag dump (失败必回传仓库)
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "=== run ${GITHUB_RUN_ID} $(date -u +%FT%TZ) ==="
+            echo "=== df ==="; df -h || true
+            echo "=== free ==="; free -h || true
+            echo "=== dotnet info ==="; dotnet --info || true
+            echo "=== build.log ==="
+            cat build.log 2>/dev/null || echo "BUILD_LOG_MISSING (失败在脚本之前: checkout/setup 阶段)"
+          } > diag.txt
+          git config user.email "ci@tao.local"
+          git config user.name "tao-ci-bot"
+          git checkout -b ci-diag
+          git add diag.txt
+          git commit -m "diag: run ${GITHUB_RUN_ID}" || true
+          git push -f origin ci-diag || echo "DIAG_PUSH_FAILED"
+
       - name: Upload build log (失败也传)
         if: always()
         uses: actions/upload-artifact@v4
