@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- 多目标：net10.0 供存储层纯逻辑单测；net10.0-android 供 MediaCodec 硬解/硬编挂点。 -->
+    <TargetFrameworks>net10.0;net10.0-android</TargetFrameworks>
+    <SupportedOSPlatformVersion Condition="'$(TargetFramework)'=='net10.0-android'">24</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)'=='net10.0'">
+    <!-- 纯逻辑半边：安卓挂点文件只在 net10.0-android 编译。 -->
+    <Compile Remove="Android/*" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TaoAura.Video/TaoAura.Video.csproj" />
+    <ProjectReference Include="../TaoPlay.Pipeline/TaoPlay.Pipeline.csproj" />
+  </ItemGroup>
+</Project>

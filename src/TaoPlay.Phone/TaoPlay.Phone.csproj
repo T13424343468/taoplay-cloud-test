@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>com.tao.taoplay2</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- 界面层：沿用旧版定稿（三主题/全手势/排版图标），播放内核已按 2026-12-04 令换本地硬解新栈。 -->
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TaoPlay.App/TaoPlay.App.csproj" />
+    <ProjectReference Include="../TaoPlay.Platform/TaoPlay.Platform.csproj" />
+  </ItemGroup>
+  <PropertyGroup>
+    <AndroidManifest>Platforms\Android\AndroidManifest.xml</AndroidManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <AndroidResource Include="Platforms\Android\Resources\**\*.png" />
+  </ItemGroup>
+</Project>

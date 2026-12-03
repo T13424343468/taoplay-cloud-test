@@ -1,0 +1,8 @@
+<Project>
+  <!-- SDK 路径仅在本地沙箱生效; 云上 (路径不存在) 走 workload 默认, 保证同一份工程两边都能构建 -->
+  <PropertyGroup Condition="Exists('/root/workspace/.local/android-sdk')">
+    <AndroidSdkDirectory>/root/workspace/.local/android-sdk</AndroidSdkDirectory>
+    <AndroidNdkDirectory>/root/workspace/.local/android-ndk-r26d</AndroidNdkDirectory>
+    <JavaSdkDirectory>/root/workspace/.local/jdk-21.0.13+9</JavaSdkDirectory>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,218 @@
+name: emulator-test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.404'
+      - name: Pin SDK via global.json
+        run: echo '{"sdk":{"version":"10.0.404","rollForward":"disable"}}' > global.json
+      - name: Install android workload
+        run: dotnet workload install android
+      - name: Restore
+        run: |
+          dotnet restore src/TaoPlay.Phone/TaoPlay.Phone.csproj -p:Configuration=Release
+          dotnet restore tests/TaoPlay.Tests/TaoPlay.Tests.csproj -p:Configuration=Release
+      - name: Unit tests (全测前置关)
+        run: dotnet test tests/TaoPlay.Tests -c Release --no-restore
+      - name: Publish APK
+        run: |
+          dotnet publish src/TaoPlay.Phone -c Release --no-restore -p:AndroidPackageFormat=apk
+          APK=$(find /tmp -path "*TaoPlay.Phone/release/*-Signed.apk" 2>/dev/null | head -1)
+          [ -n "$APK" ] || APK=$(find src/TaoPlay.Phone -name "*-Signed.apk" | head -1)
+          [ -n "$APK" ] || { echo "APK NOT FOUND"; exit 1; }
+          cp "$APK" TaoPlay.apk
+          sha256sum TaoPlay.apk | tee apk-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taoplay2-apk
+          path: |
+            TaoPlay.apk
+            apk-sha256.txt
+      - name: Badging anchor check
+        run: |
+          ANDROID_HOME=$RUNNER_TEMP/android-sdk
+          CLT=$ANDROID_HOME/cmdline-tools/latest
+          if [ ! -x "$CLT/bin/sdkmanager" ]; then
+            mkdir -p $ANDROID_HOME/cmdline-tools
+            curl -sSL -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/clt.zip -d $ANDROID_HOME/cmdline-tools
+            mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+          fi
+          yes | $CLT/bin/sdkmanager --licenses > /dev/null || true
+          [ -x "$(find $ANDROID_HOME -name aapt2 | head -1)" ] || $CLT/bin/sdkmanager --sdk_root=$ANDROID_HOME "build-tools;34.0.0"
+          AAPT2=$(find $ANDROID_HOME -name aapt2 | head -1)
+          $AAPT2 dump badging TaoPlay.apk | grep -E "^package|application-label" | head -5
+          $AAPT2 dump badging TaoPlay.apk | grep -q "com.tao.taoplay2" || { echo "BADGING ANCHOR MISMATCH"; exit 1; }
+          $AAPT2 dump badging TaoPlay.apk | grep -q "MANAGE_EXTERNAL_STORAGE" || { echo "ALL-FILES PERMISSION MISSING"; exit 1; }
+
+  install-and-launch:
+    runs-on: ubuntu-24.04
+    needs: build-apk
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download APK (装本次构建产物, 禁装旧包)
+        uses: actions/download-artifact@v4
+        with:
+          name: taoplay2-apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK (base)
+        run: |
+          ANDROID_HOME=$RUNNER_TEMP/android-sdk
+          mkdir -p $ANDROID_HOME/cmdline-tools
+          curl -sSL -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
+          mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --list | awk '{gsub(/^ +/,""); sub(/ .*/,""); print}' | grep -E '^system-images;android-[0-9]+;[a-z_]+;x86_64$' | sort -u > /tmp/x86-images.txt || true
+          PICK=""
+          for CAND in "system-images;android-31;google_apis;x86_64" "system-images;android-30;google_apis;x86_64" "system-images;android-25;default;x86"; do
+            if grep -qxF "$CAND" /tmp/x86-images.txt; then PICK="$CAND"; break; fi
+          done
+          [ -n "$PICK" ] || { echo "NO_X86_IMAGE_AVAILABLE"; cat /tmp/x86-images.txt; exit 1; }
+          echo "PICKED=$PICK"; echo "PICK=$PICK" >> $GITHUB_ENV
+          sdkmanager "platform-tools" "emulator" "$PICK"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH" >> $GITHUB_ENV
+
+      - name: Create AVD (x86_64, 成功形状不混搭)
+        run: |
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          export ANDROID_USER_HOME=$HOME/.android
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n testavd -k "$PICK" || true
+          test -f "$ANDROID_AVD_HOME/testavd.ini" || { echo "AVD_CREATE_FAILED"; exit 1; }
+          CFG=$ANDROID_AVD_HOME/testavd.avd/config.ini
+          grep -q '^hw.gpu.enabled=' "$CFG" && sed -i 's|^hw.gpu.enabled=.*|hw.gpu.enabled=no|' "$CFG" || echo 'hw.gpu.enabled=no' >> "$CFG"
+          grep -q '^hw.gpu.mode=' "$CFG" && sed -i 's|^hw.gpu.mode=.*|hw.gpu.mode=off|' "$CFG" || echo 'hw.gpu.mode=off' >> "$CFG"
+          grep -q '^hw.cpu.ncore=' "$CFG" && sed -i 's|^hw.cpu.ncore=.*|hw.cpu.ncore=4|' "$CFG" || echo 'hw.cpu.ncore=4' >> "$CFG"
+          grep -q '^hw.ramSize=' "$CFG" && sed -i 's|^hw.ramSize=.*|hw.ramSize=2048|' "$CFG" || echo 'hw.ramSize=2048' >> "$CFG"
+
+      - name: Boot x86_64 emulator (TCG, no KVM)
+        run: |
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          export ANDROID_USER_HOME=$HOME/.android
+          EMU=$ANDROID_HOME/emulator/emulator
+          ANDROID_I_WANT_MY_TCG=yes "$EMU" @testavd -no-window -no-audio -no-boot-anim -no-snapshot -accel off -gpu swiftshader_indirect -memory 3072 -show-kernel > emulator.log 2>&1 &
+          EMUPID=$!
+          sleep 45
+          if ! kill -0 $EMUPID 2>/dev/null; then
+            echo "EMULATOR_DIED_AT_START"; cat emulator.log; exit 1
+          fi
+          echo "ENGINE_ALIVE_AFTER_45S"
+
+      - name: Wait for boot (bounded, fast-fail)
+        run: |
+          START=$SECONDS
+          while true; do
+            if timeout 40 adb wait-for-device; then
+              if timeout 40 adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1$'; then
+                echo "BOOT_COMPLETED"; break
+              fi
+            fi
+            if [ $((SECONDS - START)) -gt 3600 ]; then
+              echo "BOOT_TIMEOUT"; tail -120 emulator.log || true; exit 1
+            fi
+            sleep 15
+          done
+          adb devices | grep emulator || { echo "NO_EMULATOR_DEVICE"; exit 1; }
+
+      - name: Install APK + grant all-files access
+        run: |
+          adb install -r TaoPlay.apk
+          adb shell pm list packages | grep taoplay || { echo "PACKAGE_NOT_FOUND"; exit 1; }
+          adb shell appops set com.tao.taoplay2 MANAGE_EXTERNAL_STORAGE allow
+          adb shell appops get com.tao.taoplay2 MANAGE_EXTERNAL_STORAGE
+
+      - name: Push sample video + media scan
+        run: |
+          adb push cloudtest/sample.mp4 /sdcard/Download/sample.mp4
+          adb push cloudtest/sample.mp4 /sdcard/Movies/sample.mp4 || true
+          adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/sample.mp4 || true
+          sleep 3
+          adb shell content query --uri content://media/external/video/media 2>/dev/null | grep -i sample || echo "MEDIASTORE_NOT_INDEXED_YET"
+
+      - name: Launch app and wait for scan
+        run: |
+          adb logcat -G 16M || true
+          adb logcat -c
+          (adb logcat -v time > logcat-continuous.txt 2>&1 &) || true
+          adb shell monkey -p com.tao.taoplay2 -c android.intent.category.LAUNCHER 1 || true
+          sleep 25
+          adb shell "dumpsys activity activities | grep -i taoplay" || echo "ACTIVITY_NOT_TOP"
+          adb shell screencap -p /sdcard/home.png && adb pull /sdcard/home.png home.png || true
+
+      - name: Tap first video row and verify playback renders
+        run: |
+          set -e
+          adb shell uiautomator dump /sdcard/ui.xml >/dev/null || true
+          adb pull /sdcard/ui.xml ui.xml || true
+          BOUNDS=$(python3 - <<'PY'
+          import re
+          try:
+              xml = open('ui.xml', encoding='utf-8').read()
+          except Exception:
+              print(""); raise SystemExit
+          for m in re.finditer(r'<node[^>]*text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*>', xml):
+              text = m.group(1)
+              x1, y1, x2, y2 = map(int, m.groups()[1:])
+              if 'sample' in text.lower():
+                  print((x1+x2)//2, (y1+y2)//2); break
+          PY
+          )
+          if [ -n "$BOUNDS" ]; then
+            X=$(echo $BOUNDS | awk '{print $1}'); Y=$(echo $BOUNDS | awk '{print $2}')
+          else
+            X=540; Y=480; echo "UI_DUMP_MISS_FALLBACK_TAP"
+          fi
+          echo "TAP_AT $X $Y"
+          adb shell input tap "$X" "$Y"
+          sleep 8
+          adb shell screencap -p /sdcard/play.png && adb pull /sdcard/play.png play-8s.png
+          adb logcat -d > logcat-full.txt || true
+          python3 - <<'PY'
+          from PIL import Image
+          import sys
+          img = Image.open('play-8s.png').convert('L')
+          w, h = img.size
+          box = img.crop((int(w*0.3), int(h*0.3), int(w*0.7), int(h*0.7)))
+          hist = box.histogram()
+          mean = sum(i*v for i, v in enumerate(hist)) / max(sum(hist), 1)
+          print(f"luminance_mean={mean:.1f}")
+          if mean < 12:
+              print("PLAYBACK_SCREEN_BLACK: 视频区域全黑, 不出画")
+              sys.exit(1)
+          print("PLAYBACK_RENDER_OK")
+          PY
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: taoplay2-evidence
+          path: |
+            logcat-full.txt
+            logcat-continuous.txt
+            home.png
+            play-8s.png
+            ui.xml
+            emulator.log
+          if-no-files-found: warn

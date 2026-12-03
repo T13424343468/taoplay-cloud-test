@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TaoAura.Video/TaoAura.Video.csproj" />
+    <Project Path="src/TaoPlay.App/TaoPlay.App.csproj" />
+    <Project Path="src/TaoPlay.Phone/TaoPlay.Phone.csproj" />
+    <Project Path="src/TaoPlay.Pipeline/TaoPlay.Pipeline.csproj" />
+    <Project Path="src/TaoPlay.Platform/TaoPlay.Platform.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TaoPlay.Tests/TaoPlay.Tests.csproj" />
+  </Folder>
+</Solution>

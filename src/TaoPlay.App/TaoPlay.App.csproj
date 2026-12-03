@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- 应用层：播放会话状态机、媒体库、续播记录、设置。只依赖管线层契约。 -->
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TaoPlay.Pipeline/TaoPlay.Pipeline.csproj" />
+  </ItemGroup>
+</Project>
