@@ -19,7 +19,7 @@ jobs:
       - name: Pin SDK via global.json
         run: echo '{"sdk":{"version":"10.0.404","rollForward":"disable"}}' > global.json
       - name: Install android workload
-        run: dotnet workload install android
+        run: dotnet workload install android 2>&1 | tee workload.log || { echo WORKLOAD_FAIL; exit 1; }
       - name: Restore
         run: |
           dotnet restore src/TaoPlay.Phone/TaoPlay.Phone.csproj -p:Configuration=Release
@@ -40,6 +40,15 @@ jobs:
           path: |
             TaoPlay.apk
             apk-sha256.txt
+      - name: Upload build logs (失败也传)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            workload.log
+            apk-sha256.txt
+          if-no-files-found: ignore
       - name: Badging anchor check
         run: |
           ANDROID_HOME=$RUNNER_TEMP/android-sdk
