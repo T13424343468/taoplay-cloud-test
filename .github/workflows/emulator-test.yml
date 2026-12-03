@@ -18,37 +18,40 @@ jobs:
           dotnet-version: '10.0.404'
       - name: Pin SDK via global.json
         run: echo '{"sdk":{"version":"10.0.404","rollForward":"disable"}}' > global.json
-      - name: Install android workload
-        run: dotnet workload install android 2>&1 | tee workload.log || { echo WORKLOAD_FAIL; exit 1; }
-      - name: Restore
+      - name: Build APK (单步全量日志, 失败也留痕)
+        shell: bash
         run: |
-          dotnet restore src/TaoPlay.Phone/TaoPlay.Phone.csproj -p:Configuration=Release
-          dotnet restore tests/TaoPlay.Tests/TaoPlay.Tests.csproj -p:Configuration=Release
-      - name: Unit tests (全测前置关)
-        run: dotnet test tests/TaoPlay.Tests -c Release --no-restore
-      - name: Publish APK
-        run: |
-          dotnet publish src/TaoPlay.Phone -c Release --no-restore -p:AndroidPackageFormat=apk
-          APK=$(find /tmp -path "*TaoPlay.Phone/release/*-Signed.apk" 2>/dev/null | head -1)
-          [ -n "$APK" ] || APK=$(find src/TaoPlay.Phone -name "*-Signed.apk" | head -1)
-          [ -n "$APK" ] || { echo "APK NOT FOUND"; exit 1; }
-          cp "$APK" TaoPlay.apk
-          sha256sum TaoPlay.apk | tee apk-sha256.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: taoplay2-apk
-          path: |
-            TaoPlay.apk
-            apk-sha256.txt
-      - name: Upload build logs (失败也传)
+          set -uo pipefail
+          main() {
+            set -e
+            echo "=== tool versions ==="
+            dotnet --version || true
+            java -version 2>&1 || true
+            echo "=== android workload install ==="
+            dotnet workload install android
+            echo "=== restore ==="
+            dotnet restore src/TaoPlay.Phone/TaoPlay.Phone.csproj -p:Configuration=Release
+            dotnet restore tests/TaoPlay.Tests/TaoPlay.Tests.csproj -p:Configuration=Release
+            echo "=== unit tests ==="
+            dotnet test tests/TaoPlay.Tests -c Release --no-restore
+            echo "=== publish apk ==="
+            dotnet publish src/TaoPlay.Phone -c Release --no-restore -p:AndroidPackageFormat=apk
+            APK=$(find /tmp -path "*TaoPlay.Phone/release/*-Signed.apk" 2>/dev/null | head -1)
+            [ -n "$APK" ] || APK=$(find src/TaoPlay.Phone -name "*-Signed.apk" | head -1)
+            [ -n "$APK" ] || { echo "APK NOT FOUND"; exit 1; }
+            cp "$APK" TaoPlay.apk
+            sha256sum TaoPlay.apk
+            echo "BUILD_OK"
+          }
+          main 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+      - name: Upload build log (失败也传)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-logs
-          path: |
-            workload.log
-            apk-sha256.txt
-          if-no-files-found: ignore
+          name: build-log
+          path: build.log
+          if-no-files-found: warn
       - name: Badging anchor check
         run: |
           ANDROID_HOME=$RUNNER_TEMP/android-sdk
@@ -65,6 +68,11 @@ jobs:
           $AAPT2 dump badging TaoPlay.apk | grep -E "^package|application-label" | head -5
           $AAPT2 dump badging TaoPlay.apk | grep -q "com.tao.taoplay2" || { echo "BADGING ANCHOR MISMATCH"; exit 1; }
           $AAPT2 dump badging TaoPlay.apk | grep -q "MANAGE_EXTERNAL_STORAGE" || { echo "ALL-FILES PERMISSION MISSING"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taoplay2-apk
+          path: |
+            TaoPlay.apk
 
   install-and-launch:
     runs-on: ubuntu-24.04
