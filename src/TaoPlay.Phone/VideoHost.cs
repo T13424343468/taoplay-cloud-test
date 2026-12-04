@@ -328,8 +328,23 @@ namespace TaoPlay.Phone
 
         // ---------- 画面比例 ----------
 
-        /// <summary>按片源宽高比与所选模式算纹理变换, 贴到载体上。</summary>
-        private void ApplyAspect()
+        /// <summary>画面等比缩放 (2026-12-04 真机反馈: 画面尺寸不对): 纹理默认拉伸铺满载体,
+        /// 这里按片源宽高比往回缩, 等比缩放后最大边铺满、另一边留黑边 (aspect-fit, 不变形不裁切)。
+        /// 片源更宽→宽度铺满、上下黑边; 片源更高→高度铺满、左右黑边。
+        /// 渲染线程也会调进来, 变换一律贴回主线程再落。</summary>
+        internal void ApplyAspect()
+        {
+            var c = _carrier;
+            if (c == null || _viewW <= 0 || _viewH <= 0) return;
+            if (Android.OS.Looper.MyLooper() != Android.OS.Looper.MainLooper)
+            {
+                c.Post(ApplyAspectOnUi);
+                return;
+            }
+            ApplyAspectOnUi();
+        }
+
+        private void ApplyAspectOnUi()
         {
             var c = _carrier;
             if (c == null || _viewW <= 0 || _viewH <= 0) return;
@@ -346,8 +361,8 @@ namespace TaoPlay.Phone
                 var matrix = new Matrix();
                 double viewAspect = (double)_viewW / _viewH;
                 float sx = 1f, sy = 1f;
-                if (target > viewAspect) sy = (float)(target / viewAspect);   // 片源更宽: 拉高补齐
-                else if (target < viewAspect) sx = (float)(viewAspect / target);
+                if (target > viewAspect) sy = (float)(viewAspect / target);   // 片源更宽: 宽铺满, 高收回留黑边
+                else if (target < viewAspect) sx = (float)(target / viewAspect); // 片源更高: 高铺满, 宽收回留黑边
                 matrix.PostScale(sx, sy, _viewW / 2f, _viewH / 2f);
                 c.SetTransform(matrix);
             }
@@ -500,6 +515,7 @@ namespace TaoPlay.Phone
                             {
                                 _videoW = _video.Width;
                                 _videoH = _video.Height;
+                                _host.ApplyAspect();   // 片源尺寸刚知道, 画面比例这才算得准, 立刻重贴
                             }
                             if (_audio is null)
                             {
