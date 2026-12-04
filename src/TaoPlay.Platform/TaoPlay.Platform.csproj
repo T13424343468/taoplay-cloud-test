@@ -9,7 +9,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
+    <!-- 10.0.15 起原生依赖升到 SQLitePCLRaw 2.1.13, 修掉 2.1.10 的已知高危漏洞 (GHSA-2m69-gcr7-jv3q) -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)'=='net10.0'">
     <!-- 纯逻辑半边：安卓挂点文件只在 net10.0-android 编译。 -->
