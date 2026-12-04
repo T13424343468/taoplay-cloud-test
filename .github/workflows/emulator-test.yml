@@ -239,6 +239,7 @@ jobs:
           sleep 8
           adb shell screencap -p /sdcard/play.png && adb pull /sdcard/play.png play-8s.png
           adb logcat -d > logcat-full.txt || true
+          python3 -m pip install --quiet Pillow || python3 -m pip install --quiet --user Pillow
           python3 - <<'PY'
           from PIL import Image
           import sys
