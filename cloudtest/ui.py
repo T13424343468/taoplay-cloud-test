@@ -127,8 +127,19 @@ def tap_if_found(substr):
 
 
 def _gray(path, box=None):
+    import os
     from PIL import Image
-    img = Image.open(path).convert("L")
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        print(f"IMAGE_MISSING {path}", file=sys.stderr)
+        sys.exit(3)
+    try:
+        img = Image.open(path)
+        img.verify()
+        img = Image.open(path)
+    except Exception as e:
+        print(f"IMAGE_CORRUPT {path}: {e}", file=sys.stderr)
+        sys.exit(3)
+    img = img.convert("L")
     if box:
         w, h = img.size
         img = img.crop((int(w * box[0]), int(h * box[1]), int(w * box[2]), int(h * box[3])))
