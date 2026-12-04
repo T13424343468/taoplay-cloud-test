@@ -1,0 +1,339 @@
+=== run 47261642204 2026-12-04T03:47:50Z ===
+=== df ===
+Filesystem       Size  Used Avail Use% Mounted on
+/dev/root        145G   62G   84G  43% /
+tmpfs            7.9G     0  7.9G   0% /dev/shm
+tmpfs            3.2G  1.1M  3.2G   1% /run
+none             1.0M     0  1.0M   0% /run/credentials/systemd-journald.service
+none             1.0M     0  1.0M   0% /run/credentials/systemd-resolved.service
+/dev/nvme0n1p13  989M   84M  838M  10% /boot
+/dev/nvme0n1p15  105M  6.3M   99M   7% /boot/efi
+none             1.0M     0  1.0M   0% /run/credentials/systemd-networkd.service
+tmpfs            1.6G   12K  1.6G   1% /run/user/1001
+none             1.0M     0  1.0M   0% /run/credentials/getty@tty1.service
+none             1.0M     0  1.0M   0% /run/credentials/serial-getty@ttyS0.service
+=== free ===
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       1.5Gi       9.7Gi       177Mi       4.9Gi        14Gi
+Swap:          3.0Gi          0B       3.0Gi
+=== dotnet info ===
+.NET SDK:
+ Version:           10.0.404
+ Commit:            2ab2854867
+ Workload version:  10.0.404
+ MSBuild version:   18.9.15+2ab285486
+
+Runtime Environment:
+ OS Name:     ubuntu
+ OS Version:  26.04
+ OS Platform: Linux
+ RID:         linux-x64
+ Base Path:   /usr/share/dotnet/sdk/10.0.404/
+
+.NET workloads installed:
+ [android]
+   Installation Source: SDK 10.0.400
+   Manifest Version:    36.1.118/10.0.100
+   Manifest Path:       /usr/share/dotnet/sdk-manifests/10.0.100/microsoft.net.sdk.android/36.1.118/WorkloadManifest.json
+   Install Type:        FileBased
+
+Configured to use workload sets when installing new manifests.
+
+Host:
+  Version:      11.0.0
+  Architecture: x64
+  Commit:       297acf930f
+
+.NET SDKs installed:
+  8.0.134 [/usr/share/dotnet/sdk]
+  8.0.206 [/usr/share/dotnet/sdk]
+  8.0.319 [/usr/share/dotnet/sdk]
+  8.0.428 [/usr/share/dotnet/sdk]
+  9.0.124 [/usr/share/dotnet/sdk]
+  9.0.205 [/usr/share/dotnet/sdk]
+  9.0.321 [/usr/share/dotnet/sdk]
+  10.0.115 [/usr/share/dotnet/sdk]
+  10.0.204 [/usr/share/dotnet/sdk]
+  10.0.303 [/usr/share/dotnet/sdk]
+  10.0.404 [/usr/share/dotnet/sdk]
+  11.0.100 [/usr/share/dotnet/sdk]
+
+.NET runtimes installed:
+  Microsoft.AspNetCore.App 8.0.6 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 8.0.22 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 8.0.34 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 9.0.6 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 9.0.23 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 10.0.8 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 10.0.11 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 10.0.15 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 11.0.0 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.NETCore.App 8.0.6 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 8.0.22 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 8.0.34 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 9.0.6 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 9.0.23 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 10.0.8 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 10.0.11 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 10.0.15 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 11.0.0 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
+
+Other architectures found:
+  None
+
+Environment variables:
+  DOTNET_MULTILEVEL_LOOKUP                 [0]
+  DOTNET_NOLOGO                            [1]
+  DOTNET_ROOT                              [/usr/share/dotnet]
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE        [1]
+
+global.json file:
+  /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/global.json
+
+Learn more:
+  https://aka.ms/dotnet/info
+
+Download .NET:
+  https://aka.ms/dotnet/download
+=== build.log ===
+=== tool versions ===
+10.0.404
+openjdk version "17.0.21.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+=== android workload install ===
+
+Checking for updated workload version.
+Skipping NuGet package signature verification.
+Installing workload version 10.0.404.
+Installing workload manifest microsoft.net.workload.emscripten.current version 10.0.115...
+Installing workload manifest microsoft.net.workload.emscripten.net6 version 10.0.115...
+Installing workload manifest microsoft.net.workload.emscripten.net7 version 10.0.115...
+Installing workload manifest microsoft.net.workload.emscripten.net8 version 10.0.115...
+Installing workload manifest microsoft.net.workload.emscripten.net9 version 10.0.115...
+Installing workload manifest microsoft.net.sdk.android version 36.1.118...
+Installing workload manifest microsoft.net.sdk.ios version 27.2.10000...
+Installing workload manifest microsoft.net.sdk.maccatalyst version 27.2.10000...
+Installing workload manifest microsoft.net.sdk.macos version 27.2.10000...
+Installing workload manifest microsoft.net.sdk.maui version 10.0.110...
+Installing workload manifest microsoft.net.sdk.tvos version 27.2.10000...
+Installing workload manifest microsoft.net.workload.mono.toolchain.current version 10.0.115...
+Installing workload manifest microsoft.net.workload.mono.toolchain.net6 version 10.0.115...
+Installing workload manifest microsoft.net.workload.mono.toolchain.net7 version 10.0.115...
+Installing workload manifest microsoft.net.workload.mono.toolchain.net8 version 10.0.115...
+Installing workload manifest microsoft.net.workload.mono.toolchain.net9 version 10.0.115...
+Installing pack Microsoft.Android.Runtime.CoreCLR.36.android-x64 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.CoreCLR.36.android-x64 version 36.1.118...
+Installing pack Microsoft.Android.Runtime.NativeAOT.36.android-arm64 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.NativeAOT.36.android-arm64 version 36.1.118...
+Installing pack Microsoft.Android.Runtime.NativeAOT.36.android-x64 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.NativeAOT.36.android-x64 version 36.1.118...
+Installing pack Microsoft.Android.Templates version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Templates version 36.1.118...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-arm version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-arm version 9.0.23...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-arm64 version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-arm64 version 9.0.23...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-x64 version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-x64 version 9.0.23...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-x86 version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-x86 version 9.0.23...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-x64 version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-x64 version 10.0.15...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-x86 version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-x86 version 10.0.15...
+Installing pack Microsoft.NET.Runtime.MonoAOTCompiler.Task version 10.0.15...
+Writing workload pack installation record for Microsoft.NET.Runtime.MonoAOTCompiler.Task version 10.0.15...
+Installing pack Microsoft.NET.Runtime.MonoTargets.Sdk version 10.0.15...
+Writing workload pack installation record for Microsoft.NET.Runtime.MonoTargets.Sdk version 10.0.15...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x86 version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x86 version 10.0.15...
+Installing pack Microsoft.Android.Sdk.Linux version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Sdk.Linux version 36.1.118...
+Installing pack Microsoft.NET.Runtime.MonoAOTCompiler.Task version 9.0.23...
+Writing workload pack installation record for Microsoft.NET.Runtime.MonoAOTCompiler.Task version 9.0.23...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x64 version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x64 version 10.0.15...
+Installing pack Microsoft.Android.Sdk.Linux version 35.0.105...
+Writing workload pack installation record for Microsoft.Android.Sdk.Linux version 35.0.105...
+Installing pack Microsoft.NET.Runtime.MonoTargets.Sdk version 9.0.23...
+Writing workload pack installation record for Microsoft.NET.Runtime.MonoTargets.Sdk version 9.0.23...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm version 10.0.15...
+Installing pack Microsoft.Android.Ref.36 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Ref.36 version 36.1.118...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x86 version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x86 version 9.0.23...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm64 version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm64 version 10.0.15...
+Installing pack Microsoft.Android.Runtime.36.android version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.36.android version 36.1.118...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x64 version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-x64 version 9.0.23...
+Installing pack Microsoft.Android.Runtime.Mono.36.android-arm version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.Mono.36.android-arm version 36.1.118...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm version 9.0.23...
+Installing pack Microsoft.Android.Runtime.Mono.36.android-arm64 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.Mono.36.android-arm64 version 36.1.118...
+Installing pack Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm64 version 9.0.23...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.AOT.linux-x64.Cross.android-arm64 version 9.0.23...
+Installing pack Microsoft.Android.Runtime.Mono.36.android-x86 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.Mono.36.android-x86 version 36.1.118...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-arm version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-arm version 10.0.15...
+Installing pack Microsoft.Android.Runtime.Mono.36.android-x64 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.Mono.36.android-x64 version 36.1.118...
+Installing pack Microsoft.NETCore.App.Runtime.Mono.android-arm64 version 10.0.15...
+Writing workload pack installation record for Microsoft.NETCore.App.Runtime.Mono.android-arm64 version 10.0.15...
+Installing pack Microsoft.Android.Runtime.CoreCLR.36.android-arm64 version 36.1.118...
+Writing workload pack installation record for Microsoft.Android.Runtime.CoreCLR.36.android-arm64 version 36.1.118...
+Garbage collecting for SDK feature band(s) 8.0.100 8.0.200 8.0.300 8.0.400 9.0.100 9.0.200 9.0.300 10.0.100 10.0.200 10.0.300 10.0.400 11.0.100...
+
+Successfully installed workload(s) android.
+
+=== restore ===
+  Determining projects to restore...
+  Restored /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Pipeline/TaoPlay.Pipeline.csproj (in 96 ms).
+  Restored /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.App/TaoPlay.App.csproj (in 96 ms).
+  Restored /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoAura.Video/TaoAura.Video.csproj (in 2 ms).
+  Restored /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Phone/TaoPlay.Phone.csproj (in 910 ms).
+  Restored /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Platform/TaoPlay.Platform.csproj (in 957 ms).
+  Determining projects to restore...
+  Restored /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/tests/TaoPlay.Tests/TaoPlay.Tests.csproj (in 764 ms).
+  4 of 5 projects are up-to-date for restore.
+=== unit tests ===
+  TaoAura.Video -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoAura.Video/bin/Release/net10.0/TaoAura.Video.dll
+  TaoPlay.Pipeline -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Pipeline/bin/Release/net10.0/TaoPlay.Pipeline.dll
+  TaoPlay.App -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.App/bin/Release/net10.0/TaoPlay.App.dll
+  TaoPlay.Platform -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Platform/bin/Release/net10.0/TaoPlay.Platform.dll
+  TaoPlay.Tests -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/tests/TaoPlay.Tests/bin/Release/net10.0/TaoPlay.Tests.dll
+Test run for /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/tests/TaoPlay.Tests/bin/Release/net10.0/TaoPlay.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    17, Skipped:     0, Total:    17, Duration: 136 ms - TaoPlay.Tests.dll (net10.0)
+=== publish apk ===
+  TaoAura.Video -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoAura.Video/bin/Release/net10.0/TaoAura.Video.dll
+  TaoPlay.Pipeline -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Pipeline/bin/Release/net10.0/TaoPlay.Pipeline.dll
+  TaoPlay.App -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.App/bin/Release/net10.0/TaoPlay.App.dll
+  TaoAura.Video -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoAura.Video/bin/Release/net10.0-android/TaoAura.Video.dll
+  TaoPlay.Platform -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Platform/bin/Release/net10.0-android/TaoPlay.Platform.dll
+  TaoPlay.Phone -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Phone/bin/Release/net10.0-android/TaoPlay.Phone.dll
+  TaoAura.Video -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoAura.Video/bin/Release/net10.0/TaoAura.Video.dll
+  TaoPlay.Pipeline -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Pipeline/bin/Release/net10.0/TaoPlay.Pipeline.dll
+  TaoPlay.App -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.App/bin/Release/net10.0/TaoPlay.App.dll
+  TaoAura.Video -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoAura.Video/bin/Release/net10.0-android/TaoAura.Video.dll
+  TaoPlay.Platform -> /home/runner/work/taoplay-cloud-test/taoplay-cloud-test/src/TaoPlay.Platform/bin/Release/net10.0-android/TaoPlay.Platform.dll
+  Optimizing assemblies for size may change the behavior of the app. Be sure to test after publishing. See: https://aka.ms/dotnet-illink
+  Optimizing assemblies for size. This process might take a while.
+  Optimizing assemblies for size may change the behavior of the app. Be sure to test after publishing. See: https://aka.ms/dotnet-illink
+  Optimizing assemblies for size. This process might take a while.
+  [1/54] TaoPlay.Pipeline.dll -> TaoPlay.Pipeline.dll.so
+  [2/54] _Microsoft.Android.Resource.Designer.dll -> _Microsoft.Android.Resource.Designer.dll.so
+  [3/54] TaoPlay.App.dll -> TaoPlay.App.dll.so
+  [4/54] TaoAura.Video.dll -> TaoAura.Video.dll.so
+  [5/54] SQLitePCLRaw.batteries_v2.dll -> SQLitePCLRaw.batteries_v2.dll.so
+  [6/54] TaoPlay.Platform.dll -> TaoPlay.Platform.dll.so
+  [7/54] SQLitePCLRaw.core.dll -> SQLitePCLRaw.core.dll.so
+  [8/54] SQLitePCLRaw.lib.e_sqlite3.android.dll -> SQLitePCLRaw.lib.e_sqlite3.android.dll.so
+  [9/54] SQLitePCLRaw.provider.e_sqlite3.dll -> SQLitePCLRaw.provider.e_sqlite3.dll.so
+  [10/54] System.Collections.Concurrent.dll -> System.Collections.Concurrent.dll.so
+  [12/54] Microsoft.Data.Sqlite.dll -> Microsoft.Data.Sqlite.dll.so
+  [11/54] System.Collections.NonGeneric.dll -> System.Collections.NonGeneric.dll.so
+  [13/54] TaoPlay.Phone.dll -> TaoPlay.Phone.dll.so
+  [14/54] System.ComponentModel.Primitives.dll -> System.ComponentModel.Primitives.dll.so
+  [15/54] System.Collections.Specialized.dll -> System.Collections.Specialized.dll.so
+  [16/54] System.Collections.dll -> System.Collections.dll.so
+  [17/54] System.ComponentModel.dll -> System.ComponentModel.dll.so
+  [18/54] System.ComponentModel.TypeConverter.dll -> System.ComponentModel.TypeConverter.dll.so
+  [19/54] System.Console.dll -> System.Console.dll.so
+  [20/54] System.IO.Compression.Brotli.dll -> System.IO.Compression.Brotli.dll.so
+  [21/54] System.Formats.Asn1.dll -> System.Formats.Asn1.dll.so
+  [22/54] System.Diagnostics.DiagnosticSource.dll -> System.Diagnostics.DiagnosticSource.dll.so
+  [23/54] System.Data.Common.dll -> System.Data.Common.dll.so
+  [24/54] System.IO.Compression.dll -> System.IO.Compression.dll.so
+  [25/54] System.IO.Pipelines.dll -> System.IO.Pipelines.dll.so
+  [26/54] System.Memory.dll -> System.Memory.dll.so
+  [27/54] System.Net.NameResolution.dll -> System.Net.NameResolution.dll.so
+  [28/54] System.Linq.dll -> System.Linq.dll.so
+  [29/54] System.Net.Primitives.dll -> System.Net.Primitives.dll.so
+  [30/54] System.Net.Requests.dll -> System.Net.Requests.dll.so
+  [31/54] System.Net.Sockets.dll -> System.Net.Sockets.dll.so
+  [32/54] System.ObjectModel.dll -> System.ObjectModel.dll.so
+  [33/54] System.Net.Http.dll -> System.Net.Http.dll.so
+  [34/54] System.Private.Xml.Linq.dll -> System.Private.Xml.Linq.dll.so
+  [35/54] System.Private.Uri.dll -> System.Private.Uri.dll.so
+  [36/54] System.Runtime.InteropServices.RuntimeInformation.dll -> System.Runtime.InteropServices.RuntimeInformation.dll.so
+  [37/54] System.Private.Xml.dll -> System.Private.Xml.dll.so
+  [38/54] System.Runtime.InteropServices.dll -> System.Runtime.InteropServices.dll.so
+  [39/54] System.Runtime.dll -> System.Runtime.dll.so
+  [40/54] System.Runtime.Numerics.dll -> System.Runtime.Numerics.dll.so
+  [41/54] System.Security.Cryptography.dll -> System.Security.Cryptography.dll.so
+  [42/54] System.Text.Encodings.Web.dll -> System.Text.Encodings.Web.dll.so
+  [43/54] System.Threading.Thread.dll -> System.Threading.Thread.dll.so
+  [44/54] System.Text.RegularExpressions.dll -> System.Text.RegularExpressions.dll.so
+  [45/54] System.Threading.dll -> System.Threading.dll.so
+  [46/54] System.Xml.Linq.dll -> System.Xml.Linq.dll.so
+  [47/54] System.Xml.XDocument.dll -> System.Xml.XDocument.dll.so
+  [48/54] System.dll -> System.dll.so
+  [49/54] netstandard.dll -> netstandard.dll.so
+  [50/54] System.Text.Json.dll -> System.Text.Json.dll.so
+  [51/54] Mono.Android.Runtime.dll -> Mono.Android.Runtime.dll.so
+  [52/54] Java.Interop.dll -> Java.Interop.dll.so
+  [53/54] Mono.Android.dll -> Mono.Android.dll.so
+  [54/54] System.Private.CoreLib.dll -> System.Private.CoreLib.dll.so
+  [1/54] TaoPlay.App.dll -> TaoPlay.App.dll.so
+  [2/54] TaoPlay.Pipeline.dll -> TaoPlay.Pipeline.dll.so
+  [3/54] _Microsoft.Android.Resource.Designer.dll -> _Microsoft.Android.Resource.Designer.dll.so
+  [4/54] TaoAura.Video.dll -> TaoAura.Video.dll.so
+  [5/54] SQLitePCLRaw.batteries_v2.dll -> SQLitePCLRaw.batteries_v2.dll.so
+  [6/54] TaoPlay.Platform.dll -> TaoPlay.Platform.dll.so
+  [7/54] SQLitePCLRaw.lib.e_sqlite3.android.dll -> SQLitePCLRaw.lib.e_sqlite3.android.dll.so
+  [8/54] SQLitePCLRaw.core.dll -> SQLitePCLRaw.core.dll.so
+  [9/54] SQLitePCLRaw.provider.e_sqlite3.dll -> SQLitePCLRaw.provider.e_sqlite3.dll.so
+  [10/54] Microsoft.Data.Sqlite.dll -> Microsoft.Data.Sqlite.dll.so
+  [11/54] System.Collections.Concurrent.dll -> System.Collections.Concurrent.dll.so
+  [12/54] System.Collections.NonGeneric.dll -> System.Collections.NonGeneric.dll.so
+  [13/54] TaoPlay.Phone.dll -> TaoPlay.Phone.dll.so
+  [14/54] System.Collections.Specialized.dll -> System.Collections.Specialized.dll.so
+  [15/54] System.Collections.dll -> System.Collections.dll.so
+  [16/54] System.ComponentModel.Primitives.dll -> System.ComponentModel.Primitives.dll.so
+  [17/54] System.ComponentModel.TypeConverter.dll -> System.ComponentModel.TypeConverter.dll.so
+  [18/54] System.ComponentModel.dll -> System.ComponentModel.dll.so
+  [19/54] System.Console.dll -> System.Console.dll.so
+  [20/54] System.Diagnostics.DiagnosticSource.dll -> System.Diagnostics.DiagnosticSource.dll.so
+  [21/54] System.Formats.Asn1.dll -> System.Formats.Asn1.dll.so
+  [22/54] System.Data.Common.dll -> System.Data.Common.dll.so
+  [23/54] System.IO.Compression.Brotli.dll -> System.IO.Compression.Brotli.dll.so
+  [24/54] System.IO.Pipelines.dll -> System.IO.Pipelines.dll.so
+  [25/54] System.IO.Compression.dll -> System.IO.Compression.dll.so
+  [26/54] System.Memory.dll -> System.Memory.dll.so
+  [27/54] System.Net.NameResolution.dll -> System.Net.NameResolution.dll.so
+  [28/54] System.Linq.dll -> System.Linq.dll.so
+  [29/54] System.Net.Primitives.dll -> System.Net.Primitives.dll.so
+  [30/54] System.Net.Requests.dll -> System.Net.Requests.dll.so
+  [31/54] System.Net.Sockets.dll -> System.Net.Sockets.dll.so
+  [32/54] System.ObjectModel.dll -> System.ObjectModel.dll.so
+  [33/54] System.Net.Http.dll -> System.Net.Http.dll.so
+  [34/54] System.Private.Uri.dll -> System.Private.Uri.dll.so
+  [35/54] System.Private.Xml.Linq.dll -> System.Private.Xml.Linq.dll.so
+  [36/54] System.Private.Xml.dll -> System.Private.Xml.dll.so
+  [37/54] System.Runtime.InteropServices.RuntimeInformation.dll -> System.Runtime.InteropServices.RuntimeInformation.dll.so
+  [38/54] System.Runtime.InteropServices.dll -> System.Runtime.InteropServices.dll.so
+  [39/54] System.Runtime.dll -> System.Runtime.dll.so
+  [40/54] System.Runtime.Numerics.dll -> System.Runtime.Numerics.dll.so
+  [41/54] System.Security.Cryptography.dll -> System.Security.Cryptography.dll.so
+  [42/54] System.Text.Encodings.Web.dll -> System.Text.Encodings.Web.dll.so
+  [43/54] System.Text.RegularExpressions.dll -> System.Text.RegularExpressions.dll.so
+  [44/54] System.Threading.Thread.dll -> System.Threading.Thread.dll.so
+  [45/54] System.Threading.dll -> System.Threading.dll.so
+  [46/54] System.Xml.Linq.dll -> System.Xml.Linq.dll.so
+  [47/54] System.Xml.XDocument.dll -> System.Xml.XDocument.dll.so
+  [48/54] System.dll -> System.dll.so
+  [49/54] netstandard.dll -> netstandard.dll.so
+  [50/54] Mono.Android.Runtime.dll -> Mono.Android.Runtime.dll.so
+  [51/54] System.Text.Json.dll -> System.Text.Json.dll.so
+  [52/54] Java.Interop.dll -> Java.Interop.dll.so
+  [53/54] Mono.Android.dll -> Mono.Android.dll.so
+  [54/54] System.Private.CoreLib.dll -> System.Private.CoreLib.dll.so
+=== publish done rc=0 ===
