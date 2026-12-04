@@ -42,8 +42,9 @@ jobs:
             # 单线程编译: 双路并行 ILLink 在 16G runner 上会静默被杀 (exit 1 无错误输出), 与本地口径对齐
             dotnet publish src/TaoPlay.Phone -c Release --no-restore -m:1 -nodeReuse:false -p:AndroidPackageFormat=apk
             echo "=== publish done rc=$? ==="
-            APK=$(find /tmp -path "*TaoPlay.Phone/release/*-Signed.apk" 2>/dev/null | head -1)
-            [ -n "$APK" ] || APK=$(find src/TaoPlay.Phone -name "*-Signed.apk" | head -1)
+            # find 探到无权限目录会退出 1, pipefail+set -e 会静默杀脚本, 必须容错
+            APK=$( { find /tmp -path "*TaoPlay.Phone/release/*-Signed.apk" 2>/dev/null || true; } | head -1)
+            [ -n "$APK" ] || APK=$( { find src/TaoPlay.Phone -name "*-Signed.apk" 2>/dev/null || true; } | head -1)
             [ -n "$APK" ] || { echo "APK NOT FOUND"; exit 1; }
             cp "$APK" TaoPlay.apk
             sha256sum TaoPlay.apk
