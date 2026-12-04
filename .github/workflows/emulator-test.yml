@@ -185,19 +185,24 @@ jobs:
           adb shell appops set com.tao.taoplay2 MANAGE_EXTERNAL_STORAGE allow
           adb shell appops get com.tao.taoplay2 MANAGE_EXTERNAL_STORAGE
 
-      - name: Push sample video + media scan
+      - name: Push sample video (root 绕 FUSE 坏层) + media scan
         run: |
-          # sdcard 基建偶发未就绪 (Input/output error): 重试 5 次, 每次 10s 间隔
+          adb root; sleep 3; adb wait-for-device
           push_ok=false
           for i in 1 2 3 4 5; do
-            if adb push cloudtest/sample.mp4 /sdcard/Download/sample.mp4; then push_ok=true; break; fi
-            echo "push 第 $i 次失败, 等待 sdcard 就绪后重试..."
-            adb wait-for-device || true
+            if adb push cloudtest/sample.mp4 /data/local/tmp/sample.mp4; then push_ok=true; break; fi
+            echo "push 第 $i 次失败, 等待后重试..."
             sleep 10
           done
-          $push_ok || echo "PUSH_FAILED_AFTER_RETRIES (继续跑后续步骤取证)"
-          adb push cloudtest/sample.mp4 /sdcard/Movies/sample.mp4 || true
-          adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/sample.mp4 || true
+          $push_ok || echo "PUSH_TMP_FAILED (继续尝试 root 路径)"
+          # root 直写真实媒体目录, 绕开 sdcard FUSE 坏层
+          adb shell "mkdir -p /data/media/0/Download /data/media/0/Movies" || true
+          adb shell "cp /data/local/tmp/sample.mp4 /data/media/0/Download/sample.mp4" || \
+            adb push cloudtest/sample.mp4 /sdcard/Download/sample.mp4 || true
+          adb shell "cp /data/local/tmp/sample.mp4 /data/media/0/Movies/sample.mp4" || true
+          adb shell "chown -R media_rw:media_rw /data/media/0/Download /data/media/0/Movies" || true
+          adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Download/sample.mp4 || true
+          adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Movies/sample.mp4 || true
           sleep 3
           adb shell content query --uri content://media/external/video/media 2>/dev/null | grep -i sample || echo "MEDIASTORE_NOT_INDEXED_YET"
 
@@ -211,49 +216,167 @@ jobs:
           adb shell "dumpsys activity activities | grep -i taoplay" || echo "ACTIVITY_NOT_TOP"
           adb shell screencap -p /sdcard/home.png && adb pull /sdcard/home.png home.png || true
 
-      - name: Tap first video row and verify playback renders
+      - name: Full live-fire scenario run (全页面全功能全场景实弹)
+        timeout-minutes: 25
         run: |
-          set -e
-          adb shell uiautomator dump /sdcard/ui.xml >/dev/null || true
-          adb pull /sdcard/ui.xml ui.xml || true
-          BOUNDS=$(python3 - <<'PY'
-          import re
-          try:
-              xml = open('ui.xml', encoding='utf-8').read()
-          except Exception:
-              print(""); raise SystemExit
-          for m in re.finditer(r'<node[^>]*text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*>', xml):
-              text = m.group(1)
-              x1, y1, x2, y2 = map(int, m.groups()[1:])
-              if 'sample' in text.lower():
-                  print((x1+x2)//2, (y1+y2)//2); break
-          PY
-          )
-          if [ -n "$BOUNDS" ]; then
-            X=$(echo $BOUNDS | awk '{print $1}'); Y=$(echo $BOUNDS | awk '{print $2}')
-          else
-            X=540; Y=480; echo "UI_DUMP_MISS_FALLBACK_TAP"
-          fi
-          echo "TAP_AT $X $Y"
-          adb shell input tap "$X" "$Y"
-          sleep 8
-          adb shell screencap -p /sdcard/play.png && adb pull /sdcard/play.png play-8s.png
-          adb logcat -d > logcat-full.txt || true
-          python3 -m pip install --quiet Pillow || python3 -m pip install --quiet --user Pillow
-          python3 - <<'PY'
-          from PIL import Image
-          import sys
-          img = Image.open('play-8s.png').convert('L')
-          w, h = img.size
-          box = img.crop((int(w*0.3), int(h*0.3), int(w*0.7), int(h*0.7)))
-          hist = box.histogram()
-          mean = sum(i*v for i, v in enumerate(hist)) / max(sum(hist), 1)
-          print(f"luminance_mean={mean:.1f}")
-          if mean < 12:
-              print("PLAYBACK_SCREEN_BLACK: 视频区域全黑, 不出画")
-              sys.exit(1)
-          print("PLAYBACK_RENDER_OK")
-          PY
+          set -uo pipefail
+          main() {
+            set -e
+            UI=cloudtest/ui.py
+            RESULTS=/tmp/results.txt; : > $RESULTS
+            pass() { echo "PASS $1" | tee -a $RESULTS; }
+            fail() { echo "FAIL $1 ${2:-}" | tee -a $RESULTS; }
+            shot() { adb shell screencap -p /sdcard/$1.png && adb pull /sdcard/$1.png $1.png >/dev/null && echo "SHOT $1"; }
+            step() { python3 $UI dismiss_anr >/dev/null 2>&1 || true; python3 $UI alive || { fail "$1" "APP_PROCESS_DEAD"; cat $RESULTS; exit 1; }; }
+            num() { python3 -c "import sys;print(sys.argv[1].split('=')[-1])" "$1" 2>/dev/null; }
+            gt() { python3 -c "import sys;sys.exit(0 if float(sys.argv[1])>float(sys.argv[2]) else 1)" "$1" "$2"; }
+            lt() { python3 -c "import sys;sys.exit(0 if float(sys.argv[1])<float(sys.argv[2]) else 1)"; }
+
+            # S1 首页渲染
+            step S1
+            shot 00-home
+            if python3 $UI hastext "TaoPlay"; then pass S1_home_render; else fail S1_home_render "TITLE_MISSING"; fi
+
+            # S2 扫描列表出现样例视频 (轮询 150s)
+            if python3 $UI waittext "sample" 150; then pass S2_list_has_sample; else fail S2_list_has_sample "SCAN_OR_MEDIASTORE_EMPTY"; fi
+            shot 01-list
+
+            # S3 点进播放: 屏幕必须变化 (像素差分, 不再假绿)
+            step S3
+            if ! python3 $UI taptext "sample"; then
+              echo "ROW_MISS_FALLBACK_CENTER_TAP"
+              python3 $UI tapproportion 0.5 0.55
+            fi
+            sleep 8
+            shot 02-play
+            D=$(python3 $UI diff 00-home.png 02-play.png | grep -oE '[0-9.]+$')
+            if gt "$D" 3; then pass "S3_player_opens (diff=$D)"; else fail S3_player_opens "screen_unchanged diff=$D"; fi
+
+            # S4 播放画面: 非黑 + 播放中画面在动 (双条件)
+            step S4
+            L=$(python3 $UI lum 02-play.png | grep -oE '[0-9.]+$')
+            sleep 3
+            shot 03-play-later
+            M=$(python3 $UI mad 02-play.png 03-play-later.png | grep -oE '[0-9.]+$')
+            if gt "$L" 8 && gt "$M" 1.5; then pass "S4_playback_live (lum=$L mad=$M)"; else fail S4_playback_live "lum=$L mad=$M"; fi
+
+            # S5 控制条可见 (点一下出控制条, 时间文本在)
+            step S5
+            python3 $UI tapproportion 0.5 0.5
+            sleep 2
+            python3 $UI dump >/dev/null 2>&1 || true
+            if python3 $UI hastext "00:"; then pass S5_controls_visible; else fail S5_controls_visible "NO_TIME_TEXT"; fi
+            shot 04-controls
+
+            # S6 双击暂停: 暂停后画面静止 (帧差<0.8)
+            step S6
+            python3 $UI tapproportion 0.5 0.45
+            python3 $UI tapproportion 0.5 0.45
+            sleep 2
+            shot 05-pause-a
+            sleep 3
+            shot 06-pause-b
+            MP=$(python3 $UI mad 05-pause-a.png 06-pause-b.png | grep -oE '[0-9.]+$')
+            if lt "$MP" 0.8; then pass "S6_pause_frozen (mad=$MP)"; else fail S6_pause_frozen "still_moving mad=$MP"; fi
+
+            # S7 双击继续: 画面恢复运动
+            step S7
+            python3 $UI tapproportion 0.5 0.45
+            python3 $UI tapproportion 0.5 0.45
+            sleep 2
+            shot 07-resume-a
+            sleep 3
+            shot 08-resume-b
+            MR=$(python3 $UI mad 07-resume-a.png 08-resume-b.png | grep -oE '[0-9.]+$')
+            if gt "$MR" 1.5; then pass "S7_resume_motion (mad=$MR)"; else fail S7_resume_motion "no_motion mad=$MR"; fi
+
+            # S8 进度条 seek: 底部横向拖动, 不崩
+            step S8
+            W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f1)
+            H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f2)
+            adb shell input swipe $((W*15/100)) $((H*93/100)) $((W*85/100)) $((H*93/100)) 400 || true
+            sleep 3
+            shot 09-after-seek
+            pass S8_seek_no_crash
+
+            # S9 倍速弹窗: 打开并选 1.5x
+            step S9
+            python3 $UI tapproportion 0.5 0.5   # 唤出控制条
+            sleep 2
+            python3 $UI dump >/dev/null 2>&1 || true
+            if python3 $UI tapregex '[0-9]+(\.[0-9]+)?x'; then
+              sleep 2
+              python3 $UI dump >/dev/null 2>&1 || true
+              if python3 $UI tapregex '1\.5x'; then
+                sleep 2
+                pass S9_speed_dialog
+              else
+                adb shell input keyevent 4 || true
+                fail S9_speed_dialog "OPTION_1.5x_NOT_FOUND"
+              fi
+            else
+              fail S9_speed_dialog "SPEED_BTN_NOT_FOUND"
+            fi
+            shot 10-after-speed
+
+            # S10 返回首页
+            step S10
+            adb shell input keyevent 4 || true
+            sleep 4
+            python3 $UI dump >/dev/null 2>&1 || true
+            if python3 $UI hastext "TaoPlay"; then pass S10_back_to_home; else fail S10_back_to_home "NOT_HOME"; fi
+            shot 11-back-home
+
+            # S11 搜索过滤: 输入 sample, 列表仍在
+            step S11
+            if python3 $UI tapclass "EditText"; then
+              adb shell input text "sample" || true
+              sleep 3
+              python3 $UI dump >/dev/null 2>&1 || true
+              if python3 $UI hastext "sample"; then pass S11_search_filter; else fail S11_search_filter "FILTERED_EMPTY"; fi
+            else
+              fail S11_search_filter "INPUT_NOT_FOUND"
+            fi
+            shot 12-search
+
+            # S12 重启应用: 恢复/持久化不炸
+            step S12
+            adb shell am force-stop com.tao.taoplay2 || true
+            sleep 2
+            adb shell monkey -p com.tao.taoplay2 -c android.intent.category.LAUNCHER 1 || true
+            sleep 20
+            python3 $UI dump >/dev/null 2>&1 || true
+            if python3 $UI waittext "sample" 90; then pass S12_relaunch_persist; else fail S12_relaunch_persist "LIST_EMPTY_AFTER_RELAUNCH"; fi
+            shot 13-relaunch
+
+            # S13 横竖屏: 强制横屏不崩
+            step S13
+            adb shell settings put system accelerometer_rotation 0 || true
+            adb shell settings put system user_rotation 1 || true
+            sleep 5
+            shot 14-landscape
+            adb shell settings put system accelerometer_rotation 1 || true
+            adb shell settings put system user_rotation 0 || true
+            sleep 3
+            if python3 $UI alive; then pass S13_rotation; else fail S13_rotation "DEAD_AFTER_ROTATE"; fi
+
+            # S14 崩溃扫描: 全程无 FATAL
+            if adb logcat -d | grep -E "FATAL EXCEPTION|Force finishing activity.*taoplay2" | grep -v "System.*ui" ; then
+              fail S14_no_fatal_crash "FATAL_IN_LOGCAT"
+            else
+              pass S14_no_fatal_crash
+            fi
+
+            echo "=== RESULTS ==="
+            cat $RESULTS
+            if grep -q "^FAIL" $RESULTS; then
+              echo "LIVEFIRE_FAILED"
+              exit 1
+            fi
+            echo "LIVEFIRE_ALL_GREEN"
+          }
+          main 2>&1 | tee livewire.log
+          exit ${PIPESTATUS[0]}
 
       - name: Upload evidence
         if: always()
@@ -263,8 +386,8 @@ jobs:
           path: |
             logcat-full.txt
             logcat-continuous.txt
-            home.png
-            play-8s.png
+            livewire.log
+            *.png
             ui.xml
             emulator.log
           if-no-files-found: warn
