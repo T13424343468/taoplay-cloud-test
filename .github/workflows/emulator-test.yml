@@ -217,7 +217,7 @@ jobs:
           adb shell screencap -p /sdcard/home.png && adb pull /sdcard/home.png home.png || true
 
       - name: Full live-fire scenario run (全页面全功能全场景实弹)
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: |
           set -uo pipefail
           main() {
@@ -228,7 +228,7 @@ jobs:
             RESULTS=/tmp/results.txt; : > $RESULTS
             pass() { echo "PASS $1" | tee -a $RESULTS; }
             fail() { echo "FAIL $1 ${2:-}" | tee -a $RESULTS; }
-            shot() { adb shell screencap -p /sdcard/$1.png && adb pull /sdcard/$1.png $1.png >/dev/null && echo "SHOT $1"; }
+            shot() { timeout 30 timeout 30 adb shell screencap -p /sdcard/$1.png && timeout 30 adb pull /sdcard/$1.png $1.png >/dev/null && echo "SHOT $1" || echo "SHOT_FAIL $1"; }
             step() { python3 $UI dismiss_anr >/dev/null 2>&1 || true; python3 $UI alive || { fail "$1" "APP_PROCESS_DEAD"; cat $RESULTS; exit 1; }; }
             num() { python3 -c "import sys;print(sys.argv[1].split('=')[-1])" "$1" 2>/dev/null; }
             gt() { python3 -c "import sys;sys.exit(0 if float(sys.argv[1])>float(sys.argv[2]) else 1)" "$1" "$2"; }
@@ -296,10 +296,11 @@ jobs:
             step S8
             W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f1)
             H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f2)
-            adb shell input swipe $((W*15/100)) $((H*93/100)) $((W*85/100)) $((H*93/100)) 400 || true
+            timeout 30 timeout 30 adb shell input swipe $((W*15/100)) $((H*93/100)) $((W*85/100)) $((H*93/100)) 400 || true
             sleep 3
             shot 09-after-seek
-            pass S8_seek_no_crash
+            python3 $UI dump >/dev/null 2>&1 || true
+            if python3 $UI alive && ! python3 $UI hastext "TaoPlay"; then pass S8_seek_no_crash; else fail S8_seek_no_crash "PLAYER_NOT_OPEN_OR_DEAD"; fi
 
             # S9 倍速弹窗: 打开并选 1.5x
             step S9
@@ -313,7 +314,7 @@ jobs:
                 sleep 2
                 pass S9_speed_dialog
               else
-                adb shell input keyevent 4 || true
+                timeout 30 adb shell input keyevent 4 || true
                 fail S9_speed_dialog "OPTION_1.5x_NOT_FOUND"
               fi
             else
@@ -323,7 +324,7 @@ jobs:
 
             # S10 返回首页
             step S10
-            adb shell input keyevent 4 || true
+            timeout 30 adb shell input keyevent 4 || true
             sleep 4
             python3 $UI dump >/dev/null 2>&1 || true
             if python3 $UI hastext "TaoPlay"; then pass S10_back_to_home; else fail S10_back_to_home "NOT_HOME"; fi
@@ -353,12 +354,12 @@ jobs:
 
             # S13 横竖屏: 强制横屏不崩
             step S13
-            adb shell settings put system accelerometer_rotation 0 || true
-            adb shell settings put system user_rotation 1 || true
+            timeout 30 adb shell settings put system accelerometer_rotation 0 || true
+            timeout 30 adb shell settings put system user_rotation 1 || true
             sleep 5
             shot 14-landscape
-            adb shell settings put system accelerometer_rotation 1 || true
-            adb shell settings put system user_rotation 0 || true
+            timeout 30 adb shell settings put system accelerometer_rotation 1 || true
+            timeout 30 adb shell settings put system user_rotation 0 || true
             sleep 3
             if python3 $UI alive; then pass S13_rotation; else fail S13_rotation "DEAD_AFTER_ROTATE"; fi
 

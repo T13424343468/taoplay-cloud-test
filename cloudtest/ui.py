@@ -6,7 +6,12 @@ import sys
 
 
 def adb(*args):
-    return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=60)
+    import subprocess as sp
+    try:
+        return sp.run(["adb", *args], capture_output=True, text=True, timeout=60)
+    except sp.TimeoutExpired:
+        # 超时返回假回执而不是抛异常炸掉整个判定链
+        return sp.CompletedProcess(args, returncode=124, stdout="", stderr="ADB_TIMEOUT")
 
 
 def wm_size():
@@ -25,6 +30,12 @@ def load_ui():
 
 
 def dump_ui():
+    import os
+    # 原子替换: dump 失败绝不留旧 ui.xml 冒充新界面 (S9 假过根因)
+    try:
+        os.remove("ui.xml")
+    except OSError:
+        pass
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
     adb("pull", "/sdcard/ui.xml", "ui.xml")
     return load_ui()
