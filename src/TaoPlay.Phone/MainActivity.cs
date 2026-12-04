@@ -9,6 +9,7 @@ using Android.OS;
 using Android.Provider;
 using Android.Views;
 using Android.Widget;
+using Android.Database;
 using TaoPlay.Phone.Bll;
 using TaoPlay.Phone.Model;
 using TaoPlay.Phone.Dal;
@@ -109,6 +110,16 @@ namespace TaoPlay.Phone
         internal Java.Lang.Runnable? _hideRun, _homeHintRun;
         internal bool _needRescanOnResume;
         private static readonly SemaphoreSlim _scanGate = new(1, 1);
+
+        // ---- 媒体库联动扫描 ----
+        // 根因 (云测 run 47313680120 实证): 启动扫描是一次性的, 媒体库索引常晚于应用启动,
+        // 首扫落空后列表永远空着, 冷重启才扫到。补两条自动补扫路: 内容观察者 + 落空重试。
+        private const int MediaChangeDebounceMs = 1500;   // 媒体库连续变更只扫最后一次
+        private const int EmptyScanRetryDelayMs = 5000;   // 首扫落空后的补扫间隔
+        private const int EmptyScanRetryMax = 3;          // 落空补扫上限, 给慢索引机型留时间
+        private MediaStoreWatcher? _mediaWatcher;
+        private Java.Lang.Runnable? _mediaRescanRun;      // 防抖/补扫共用的重扫动作, 可 RemoveCallbacks
+        private int _emptyScanRetries;
         private static readonly object _settingsIoLock = new();
 
         // ================= 生命周期 =================
@@ -145,6 +156,14 @@ namespace TaoPlay.Phone
             BuildPlayer();
             BuildOverlayPanels();
             SetContentView(_root);
+
+            // 媒体库变化自动补扫: 索引完成/媒体增删都会触发; 防抖后按权限与页面状态决定扫不扫
+            _mediaRescanRun = new Java.Lang.Runnable(() =>
+            {
+                if (MediaPermissionGranted && !_inPlayer) StartScan();
+            });
+            _mediaWatcher = new MediaStoreWatcher(this);
+            ContentResolver!.RegisterContentObserver(MediaStore.Video.Media.ExternalContentUri!, true, _mediaWatcher);
 
             RequestStorageAccess();
             StartScan();
@@ -362,6 +381,13 @@ namespace TaoPlay.Phone
         protected override void OnDestroy()
         {
             _scanCts?.Cancel();
+            if (_mediaWatcher != null)
+            {
+                try { ContentResolver?.UnregisterContentObserver(_mediaWatcher); }
+                catch (Exception ex) { AppLog.W($"[safe] 注销媒体库观察者失败: {ex.Message}"); }
+                _mediaWatcher = null;
+            }
+            if (_mediaRescanRun != null) _uiHandler.RemoveCallbacks(_mediaRescanRun);
             ReleaseSeekPreviewResources();
             _host.Dispose();
             base.OnDestroy();
@@ -441,6 +467,21 @@ namespace TaoPlay.Phone
 
         // ================= 扫描 =================
 
+        /// <summary>媒体库内容观察者: 系统索引完成/媒体增删时回调, 治「首启扫描时媒体库还没索引好」。</summary>
+        private sealed class MediaStoreWatcher : ContentObserver
+        {
+            private readonly MainActivity _owner;
+            public MediaStoreWatcher(MainActivity owner) : base(owner._uiHandler) { _owner = owner; }
+            public override void OnChange(bool selfChange) => _owner.OnMediaStoreChanged();
+        }
+
+        /// <summary>媒体库变化入口: 防抖后重扫 (重扫动作里自带权限与播放页守卫)。</summary>
+        internal void OnMediaStoreChanged()
+        {
+            _uiHandler.RemoveCallbacks(_mediaRescanRun!);
+            _uiHandler.PostDelayed(_mediaRescanRun!, MediaChangeDebounceMs);
+        }
+
         internal void StartScan()
         {
             _scanCts?.Cancel();
@@ -519,6 +560,17 @@ namespace TaoPlay.Phone
                 _status.Text = found.Count == 0
                     ? "没找到视频。可以点右上角菜单换扫描目录, 或检查是否给了权限。"
                     : $"扫描完成: {found.Count} 个视频";
+                // 首扫落空补扫: 媒体库索引晚于启动时 (云测实证), 隔几秒自动重试, 上限内不放弃
+                if (found.Count == 0 && MediaPermissionGranted && !_inPlayer && _emptyScanRetries < EmptyScanRetryMax)
+                {
+                    _emptyScanRetries++;
+                    _uiHandler.RemoveCallbacks(_mediaRescanRun!);
+                    _uiHandler.PostDelayed(_mediaRescanRun!, EmptyScanRetryDelayMs);
+                }
+                else if (found.Count > 0)
+                {
+                    _emptyScanRetries = 0;
+                }
                 PreloadThumbs(0, 24);   // v3.13 扫描完先预解首批预览图, 用户一进列表就有图
             });
         }
