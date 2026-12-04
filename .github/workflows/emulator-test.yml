@@ -25,6 +25,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          export DOTNET_gcServer=0
           main() {
             set -e
             echo "=== tool versions ==="
@@ -38,7 +39,9 @@ jobs:
             echo "=== unit tests ==="
             dotnet test tests/TaoPlay.Tests -c Release --no-restore
             echo "=== publish apk ==="
-            dotnet publish src/TaoPlay.Phone -c Release --no-restore -p:AndroidPackageFormat=apk
+            # 单线程编译: 双路并行 ILLink 在 16G runner 上会静默被杀 (exit 1 无错误输出), 与本地口径对齐
+            dotnet publish src/TaoPlay.Phone -c Release --no-restore -m:1 -nodeReuse:false -p:AndroidPackageFormat=apk
+            echo "=== publish done rc=$? ==="
             APK=$(find /tmp -path "*TaoPlay.Phone/release/*-Signed.apk" 2>/dev/null | head -1)
             [ -n "$APK" ] || APK=$(find src/TaoPlay.Phone -name "*-Signed.apk" | head -1)
             [ -n "$APK" ] || { echo "APK NOT FOUND"; exit 1; }
