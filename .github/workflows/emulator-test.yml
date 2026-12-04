@@ -214,7 +214,7 @@ jobs:
           adb shell monkey -p com.tao.taoplay2 -c android.intent.category.LAUNCHER 1 || true
           sleep 25
           adb shell "dumpsys activity activities | grep -i taoplay" || echo "ACTIVITY_NOT_TOP"
-          adb shell screencap -p /sdcard/home.png && adb pull /sdcard/home.png home.png || true
+          timeout 240 adb exec-out screencap -p 2>/dev/null > home.png || true
 
       - name: Full live-fire scenario run (全页面全功能全场景实弹)
         timeout-minutes: 40
@@ -229,7 +229,7 @@ jobs:
             pass() { echo "PASS $1" | tee -a $RESULTS; }
             fail() { echo "FAIL $1 ${2:-}" | tee -a $RESULTS; }
             SHOT_FAILS=0
-            shot() { for i in 1 2 3; do timeout 90 adb shell screencap -p /sdcard/$1.png && timeout 60 adb pull /sdcard/$1.png $1.png >/dev/null && [ "$(stat -c%s $1.png 2>/dev/null || echo 0)" -gt 512 ] && break; echo "SHOT_RETRY $1 try=$i"; sleep 5; rm -f $1.png; done; if [ -s $1.png ]; then SHOT_FAILS=0; echo "SHOT $1"; else echo "SCREENSHOT_PIPELINE_BROKEN"; adb logcat -d > logcat-full.txt 2>&1 || true; exit 1; fi; }
+            shot() { for i in 1 2 3; do timeout 240 adb exec-out screencap -p 2>/dev/null > $1.tmp.png; if [ "$(stat -c%s $1.tmp.png 2>/dev/null || echo 0)" -gt 512 ] && python3 -c "from PIL import Image; Image.open('$1.tmp.png').load()" 2>/dev/null; then mv $1.tmp.png $1.png; break; fi; echo "SHOT_RETRY $1 try=$i"; sleep 10; rm -f $1.tmp.png; done; if [ -s $1.png ]; then SHOT_FAILS=0; echo "SHOT $1"; else echo "SCREENSHOT_PIPELINE_BROKEN"; adb logcat -d > logcat-full.txt 2>&1 || true; exit 1; fi; }
             step() { python3 $UI dismiss_anr >/dev/null 2>&1 || true; python3 $UI alive || { fail "$1" "APP_PROCESS_DEAD"; cat $RESULTS; exit 1; }; }
             num() { python3 -c "import sys;print(sys.argv[1].split('=')[-1])" "$1" 2>/dev/null; }
             gt() { python3 -c "import sys;sys.exit(0 if float(sys.argv[1])>float(sys.argv[2]) else 1)" "$1" "$2"; }
