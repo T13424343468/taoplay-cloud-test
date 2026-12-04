@@ -222,6 +222,8 @@ jobs:
           set -uo pipefail
           main() {
             set -e
+            # ui.py 的 diff/mad/lum 依赖 PIL, runner 无 Pillow 必须先补装 (17b29b3 曾修过, 重写工作流时丢失)
+            python3 -c "import PIL" 2>/dev/null || pip3 install --quiet Pillow
             UI=cloudtest/ui.py
             RESULTS=/tmp/results.txt; : > $RESULTS
             pass() { echo "PASS $1" | tee -a $RESULTS; }

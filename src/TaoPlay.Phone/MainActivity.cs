@@ -263,11 +263,16 @@ namespace TaoPlay.Phone
             }
             // 回前台一律按播放内核真实状态重刷按钮, 杜绝「停着却亮暂停键」的脱节
             if (_inPlayer) RunOnUiThread(() => { try { UpdatePlaybackUi(); } catch (Exception ex) { AppLog.W($"回前台刷按钮失败: {ex.GetType().Name} {ex.Message}"); } });
-            // 从系统权限页回来时, 若刚授权则自动重扫
+            // 从系统权限页回来时, 若刚授权则自动重扫。
+            // 修复: 首启 OnCreate 设标记后, 授权页弹出前 OnResume 先到, 旧逻辑把标记当场消费掉,
+            // 用户授完权回来标记已空 → 不再自动扫, 只能手动点重扫。改为: 授权未成不消费标记, 留给下一次回前台。
             if (_needRescanOnResume)
             {
-                _needRescanOnResume = false;
-                StartScan();
+                if (MediaPermissionGranted)
+                {
+                    _needRescanOnResume = false;
+                    StartScan();
+                }
             }
             else if (!MediaPermissionGranted && _videos.Count == 0)
             {
