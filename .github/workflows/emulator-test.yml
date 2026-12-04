@@ -187,7 +187,15 @@ jobs:
 
       - name: Push sample video + media scan
         run: |
-          adb push cloudtest/sample.mp4 /sdcard/Download/sample.mp4
+          # sdcard 基建偶发未就绪 (Input/output error): 重试 5 次, 每次 10s 间隔
+          push_ok=false
+          for i in 1 2 3 4 5; do
+            if adb push cloudtest/sample.mp4 /sdcard/Download/sample.mp4; then push_ok=true; break; fi
+            echo "push 第 $i 次失败, 等待 sdcard 就绪后重试..."
+            adb wait-for-device || true
+            sleep 10
+          done
+          $push_ok || echo "PUSH_FAILED_AFTER_RETRIES (继续跑后续步骤取证)"
           adb push cloudtest/sample.mp4 /sdcard/Movies/sample.mp4 || true
           adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/sample.mp4 || true
           sleep 3

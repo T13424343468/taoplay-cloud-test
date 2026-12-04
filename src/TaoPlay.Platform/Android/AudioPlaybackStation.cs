@@ -165,6 +165,7 @@ public sealed class AudioPlaybackStation : IDisposable
                         else
                         {
                             _codec.QueueInputBuffer(inId, 0, size, _extractor.SampleTime, MediaCodecBufferFlags.None);
+                            _extractor.Advance();   // 读走一个样本必须推进, 否则永远重复同一个样本
                         }
                     }
                 }

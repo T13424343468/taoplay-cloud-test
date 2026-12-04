@@ -135,6 +135,7 @@ public sealed class MediaCodecDecodeStation : IDisposable
                 {
                     var pts = _extractor.SampleTime;
                     _codec.QueueInputBuffer(inBufId, 0, sampleSize, pts, MediaCodecBufferFlags.None);
+                    _extractor.Advance();   // 读走一个样本必须推进, 否则永远重复同一个样本(画面冻在一帧的根因)
                 }
             }
         }

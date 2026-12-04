@@ -135,7 +135,7 @@ namespace TaoPlay.Phone
             PlatformLog.Sink = AppLog.W;
             PipelineLog.Sink = AppLog.W;
             AuraVideoEngine.Current.Initialize(this);
-            AuraVideoEngine.Current.HdrEnabled = AppSettings.Current.AiEnhanceTier > 0 && AuraVideoEngine.Certified;
+            AiKernelWiring.Attach(this);   // AI 原生内核随包装载（成功=AI 站开；失败=帧直通引擎，播放不受影响）
 
             // 启动即钉基调: 界面构建之前先落主题, 深色系统的机器也不许开局错底
             TaoTheme.ApplyFromSettings();
