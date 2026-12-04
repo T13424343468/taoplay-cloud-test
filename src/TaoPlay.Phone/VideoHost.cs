@@ -451,8 +451,16 @@ namespace TaoPlay.Phone
             public int AudioTrackCount => _audio?.AudioTrackCount ?? 0;
             public int SelectedAudioTrack => _audio?.SelectedTrack ?? -1;
 
-            /// <summary>片源宽高比 (解码器就绪后有效; 未知为 0)。</summary>
-            public double VideoAspect => _videoW > 0 && _videoH > 0 ? (double)_videoW / _videoH : 0;
+            /// <summary>片源宽高比 (解码器就绪后有效; 未知为 0)。竖拍片源带 90/270 旋转时宽高对调。</summary>
+            public double VideoAspect
+            {
+                get
+                {
+                    if (_videoW <= 0 || _videoH <= 0) return 0;
+                    int rot = _video?.Rotation ?? 0;
+                    return (rot == 90 || rot == 270) ? (double)_videoH / _videoW : (double)_videoW / _videoH;
+                }
+            }
 
             private long GetPositionUs()
             {

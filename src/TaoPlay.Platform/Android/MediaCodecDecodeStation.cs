@@ -34,6 +34,9 @@ public sealed class MediaCodecDecodeStation : IDisposable
     public int Width { get; private set; }
     public int Height { get; private set; }
 
+    /// <summary>容器旋转角（0/90/180/270；手机竖拍的片源常带 90/270，宽高需对调才算准比例）。</summary>
+    public int Rotation { get; private set; }
+
     /// <summary>容器时长（微秒；容器未标时长为 0）。</summary>
     public long DurationUs { get; private set; }
 
@@ -74,6 +77,9 @@ public sealed class MediaCodecDecodeStation : IDisposable
             if (format is null) return false;
             if (format.ContainsKey(MediaFormat.KeyDuration))
                 DurationUs = format.GetLong(MediaFormat.KeyDuration);
+            // 容器旋转角: 竖拍片源常带 90/270, 上层算比例时须对调宽高
+            if (format.ContainsKey(MediaFormat.KeyRotation))
+                Rotation = format.GetInteger(MediaFormat.KeyRotation);
             _extractor.SelectTrack(TrackIndex);
 
             var name = FindDecoder(Mime!);

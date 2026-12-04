@@ -29,6 +29,8 @@ public sealed class AudioPlaybackStation : IDisposable
     private float _speed = 1f;
     private long _seekTargetUs = -1;  // 待执行的 seek（微秒）
     private bool _disposed;
+    private AudioFocusRequestClass? _focusRequest;   // API 26+ 音频焦点
+    private NoOpFocusListener? _focusListener;  // 旧接口音频焦点
 
     /// <summary>文件里的音频轨数量（供界面音轨切换）。</summary>
     public int AudioTrackCount { get; private set; }
@@ -226,7 +228,24 @@ public sealed class AudioPlaybackStation : IDisposable
             _channels = of.ContainsKey(MediaFormat.KeyChannelCount) ? of.GetInteger(MediaFormat.KeyChannelCount) : 2;
             int pcmEncoding = of.ContainsKey("key-pcm-encoding") ? of.GetInteger("key-pcm-encoding") : (int)Encoding.Pcm16bit;
             _encoding = pcmEncoding == (int)Encoding.PcmFloat ? Encoding.PcmFloat : Encoding.Pcm16bit;
-            var channelMask = _channels >= 2 ? ChannelOut.Stereo : ChannelOut.Mono;
+            // 声道掩码: 解码器给了就用它的口径; 没给按声道数映射, 5.1/7.1 片源不能按立体声解释(否则声音乱)
+            ChannelOut channelMask;
+            if (of.ContainsKey(MediaFormat.KeyChannelMask))
+            {
+                channelMask = (ChannelOut)of.GetInteger(MediaFormat.KeyChannelMask);
+            }
+            else
+            {
+                channelMask = _channels switch
+                {
+                    1 => ChannelOut.Mono,
+                    2 => ChannelOut.Stereo,
+                    4 => ChannelOut.Quad,
+                    6 => ChannelOut.FivePointOne,
+                    8 => ChannelOut.SevenPointOne,
+                    _ => ChannelOut.Stereo,
+                };
+            }
             int minBuf = AudioTrack.GetMinBufferSize(_sampleRate, channelMask, _encoding);
             var attrs = new AudioAttributes.Builder();
             attrs.SetUsage(AudioUsageKind.Media);
@@ -242,6 +261,7 @@ public sealed class AudioPlaybackStation : IDisposable
             tb.SetBufferSizeInBytes(Math.Max(minBuf * 4, 65536));
             _track = tb.Build()!;
             if (_speed != 1f) ApplySpeed(_speed);
+            RequestAudioFocus();
             _track.Play();
             IsPlaying = true;
         }
@@ -250,6 +270,67 @@ public sealed class AudioPlaybackStation : IDisposable
             PlatformLog.W($"AudioTrack 建轨失败: {ex.GetType().Name} {ex.Message}");
             _track = null;
         }
+    }
+
+    /// <summary>申请音频焦点: 播放时压住其他应用的声音, 不与其他声音叠加。失败只落日志不挡播放。</summary>
+    private void RequestAudioFocus()
+    {
+        try
+        {
+            var am = (AudioManager?)global::Android.App.Application.Context.GetSystemService(global::Android.Content.Context.AudioService);
+            if (am is null) return;
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
+            {
+                var ab = new AudioAttributes.Builder();
+                ab.SetUsage(AudioUsageKind.Media);
+                ab.SetContentType(AudioContentType.Movie);
+                var attrs = ab.Build()!;
+                var fb = new AudioFocusRequestClass.Builder(AudioFocus.Gain);
+                fb.SetAudioAttributes(attrs);
+                _focusRequest = fb.Build()!;
+                am.RequestAudioFocus(_focusRequest);
+            }
+            else
+            {
+#pragma warning disable CS0618
+                _focusListener = new NoOpFocusListener();
+                am.RequestAudioFocus(_focusListener, global::Android.Media.Stream.Music, AudioFocus.Gain);
+#pragma warning restore CS0618
+            }
+        }
+        catch (Exception ex) { PlatformLog.W($"音频焦点申请失败: {ex.GetType().Name} {ex.Message}"); }
+    }
+
+    /// <summary>释放音频焦点: 让系统把声音还给其他应用。</summary>
+    private void AbandonAudioFocus()
+    {
+        try
+        {
+            var am = (AudioManager?)global::Android.App.Application.Context.GetSystemService(global::Android.Content.Context.AudioService);
+            if (am is null) return;
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
+            {
+                if (_focusRequest is not null) am.AbandonAudioFocusRequest(_focusRequest);
+            }
+            else
+            {
+#pragma warning disable CS0618
+                if (_focusListener is not null) am.AbandonAudioFocus(_focusListener);
+#pragma warning restore CS0618
+            }
+        }
+        catch (Exception ex) { PlatformLog.W($"音频焦点释放失败: {ex.GetType().Name} {ex.Message}"); }
+        finally
+        {
+            _focusRequest = null;
+            _focusListener = null;
+        }
+    }
+
+    /// <summary>旧接口的占位焦点监听: 只收回调不做事, 焦点策略由播放站自身状态决定。</summary>
+    private sealed class NoOpFocusListener : Java.Lang.Object, AudioManager.IOnAudioFocusChangeListener
+    {
+        public void OnAudioFocusChange(AudioFocus focusChange) { /* 占位: 不响应焦点丢失 */ }
     }
 
     private void DoSeek(long us)
@@ -319,6 +400,7 @@ public sealed class AudioPlaybackStation : IDisposable
         _disposed = true;
         _cts.Cancel();
         try { _pumpThread?.Join(800); } catch (Exception ex) { PlatformLog.W($"音频泵线程收尾异常: {ex.GetType().Name} {ex.Message}"); }
+        AbandonAudioFocus();
         try { _track?.Stop(); } catch (Exception ex) { PlatformLog.W($"音频停止异常: {ex.GetType().Name} {ex.Message}"); }
         _track?.Dispose();
         try { _codec?.Stop(); } catch (Exception ex) { PlatformLog.W($"音频解码器停止异常: {ex.GetType().Name} {ex.Message}"); }

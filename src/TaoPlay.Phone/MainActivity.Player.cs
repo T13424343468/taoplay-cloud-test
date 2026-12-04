@@ -25,6 +25,7 @@ namespace TaoPlay.Phone
         private void BuildPlayer()
         {
             _playerPanel = new FrameLayout(this);
+            _playerPanel.SetBackgroundColor(Color.Black);   // 黑底: 等比缩放的黑边区透黑, 不再发白
             // 画面载体: 自写纹理视图——SurfaceView 退后台整层回收, 回前台重建时序在真机
             // 出现画面缩成贴底横条; TextureView 是普通视图层, 退后台不销毁, 回前台画面原样保留。
             _carrier = new PlaybackCarrier(this, _host);
@@ -69,7 +70,7 @@ namespace TaoPlay.Phone
             topBar.AddView(_backBtn, TaoUi.Dp(this, 40), TaoUi.Dp(this, 40));
             _title = new TextView(this) { Text = "", TextSize = 15 };
             _title.SetMaxLines(1);
-            _title.SetTextColor(TaoTheme.TextMain);
+            _title.SetTextColor(PlayerText());
             _title.SetPadding(TaoUi.Dp(this, 10), 0, TaoUi.Dp(this, 10), 0);
             // 标题行高 40dp 垂直居中: 文字正对两侧钮的中心线
             topBar.AddView(_title, new LinearLayout.LayoutParams(0, TaoUi.Dp(this, 40), 1f) { Gravity = GravityFlags.CenterVertical });
@@ -103,7 +104,7 @@ namespace TaoPlay.Phone
             controls.SetPadding(TaoUi.Dp(this, 20), TaoUi.Dp(this, 8), TaoUi.Dp(this, 20), TaoUi.Dp(this, 12));
 
             _playerStatus = new TextView(this) { TextSize = 13, Visibility = ViewStates.Gone };
-            _playerStatus.SetTextColor(TaoTheme.TextSub);
+            _playerStatus.SetTextColor(PlayerTextSub());
             controls.AddView(_playerStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
             _seek = new SeekBar(this);
@@ -138,12 +139,12 @@ namespace TaoPlay.Phone
             var seekRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             seekRow.SetGravity(GravityFlags.CenterVertical);
             _timeCur = new TextView(this) { Text = "00:00", TextSize = 12 };
-            _timeCur.SetTextColor(TaoTheme.TextSub);
+            _timeCur.SetTextColor(PlayerTextSub());
             seekRow.AddView(_timeCur, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
             seekRow.AddView(_seek, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             { LeftMargin = TaoUi.Dp(this, 6), RightMargin = TaoUi.Dp(this, 6) });
             _timeDur = new TextView(this) { Text = "00:00", TextSize = 12 };
-            _timeDur.SetTextColor(TaoTheme.TextSub);
+            _timeDur.SetTextColor(PlayerTextSub());
             seekRow.AddView(_timeDur, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
             _fullscreenBtn = TaoUi.MakeGlassBtn(this, _fullscreen ? IconKind.FullscreenExit : IconKind.Fullscreen, 18, ToggleFullscreen);
             seekRow.AddView(_fullscreenBtn, new LinearLayout.LayoutParams(TaoUi.Dp(this, 40), TaoUi.Dp(this, 40)) { LeftMargin = TaoUi.Dp(this, 6) });
@@ -170,17 +171,17 @@ namespace TaoPlay.Phone
             midStatus.SetGravity(GravityFlags.CenterVertical | GravityFlags.Left);
             _aiStatusFps = new TextView(this) { Text = "", TextSize = 11, Gravity = GravityFlags.Left };
             _aiStatusFps.SetMaxLines(1);
-            _aiStatusFps.SetTextColor(TaoTheme.TextMain);
+            _aiStatusFps.SetTextColor(PlayerText());
             _aiStatusFps.Alpha = 0.85f;
             midStatus.AddView(_aiStatusFps, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
             _aiStatusRes = new TextView(this) { Text = "", TextSize = 11, Gravity = GravityFlags.Left };
             _aiStatusRes.SetMaxLines(1);
-            _aiStatusRes.SetTextColor(TaoTheme.TextMain);
+            _aiStatusRes.SetTextColor(PlayerText());
             _aiStatusRes.Alpha = 0.85f;
             midStatus.AddView(_aiStatusRes, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
             bottomRow.AddView(midStatus, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1f) { LeftMargin = TaoUi.Dp(this, 6), RightMargin = TaoUi.Dp(this, 6) });
             _speedBtn = new TextView(this) { Text = SpeedLabel(), TextSize = 15, Gravity = GravityFlags.Center };
-            _speedBtn.SetTextColor(TaoTheme.TextMain);
+            _speedBtn.SetTextColor(PlayerText());
             _speedBtn.SetPadding(TaoUi.Dp(this, 10), 0, TaoUi.Dp(this, 10), 0);
             _speedBtn.Click += (s, e) => ShowSpeedDialog();
             bottomRow.AddView(_speedBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, TaoUi.Dp(this, 40)));
@@ -243,7 +244,8 @@ namespace TaoPlay.Phone
             panel.Visibility = ViewStates.Gone;
 
             var img = new ImageView(this);
-            img.SetScaleType(ImageView.ScaleType.FitXy);
+            img.SetScaleType(ImageView.ScaleType.FitCenter);
+            img.SetBackgroundColor(Color.Black);   // 黑底: 预览图等比居中, 不拉伸填满
             panel.AddView(img, new LinearLayout.LayoutParams(TaoUi.Dp(this, 160), TaoUi.Dp(this, 90)));
 
             var time = new TextView(this) { TextSize = 13, Gravity = GravityFlags.Center };
@@ -349,6 +351,12 @@ namespace TaoPlay.Phone
 
         /// <summary>播放页压暗底 (视频上的浮层), 随主题微调保持字色可辨</summary>
         private static Color Scrim(int alpha = 120) => Color.Argb(alpha, 0, 0, 0);
+
+        /// <summary>播放页浮层主文字: 黑底上固定浅色, 不随主题深色字走 (黑底修复连带)。</summary>
+        private static Color PlayerText() => Color.Argb(255, 235, 235, 235);
+
+        /// <summary>播放页浮层次文字: 黑底上固定灰浅色。</summary>
+        private static Color PlayerTextSub() => Color.Argb(255, 170, 170, 170);
 
         // ================= 播放页切换 =================
 
