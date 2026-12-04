@@ -229,7 +229,7 @@ jobs:
             pass() { echo "PASS $1" | tee -a $RESULTS; }
             fail() { echo "FAIL $1 ${2:-}" | tee -a $RESULTS; }
             SHOT_FAILS=0
-            shot() { if timeout 30 adb shell screencap -p /sdcard/$1.png && timeout 30 adb pull /sdcard/$1.png $1.png >/dev/null; then SHOT_FAILS=0; echo "SHOT $1"; else SHOT_FAILS=$((SHOT_FAILS+1)); echo "SHOT_FAIL $1 count=$SHOT_FAILS"; if [ "$SHOT_FAILS" -ge 2 ]; then echo "SCREENSHOT_PIPELINE_BROKEN"; adb logcat -d > logcat-full.txt 2>&1 || true; exit 1; fi; fi; }
+            shot() { for i in 1 2 3; do timeout 90 adb shell screencap -p /sdcard/$1.png && timeout 60 adb pull /sdcard/$1.png $1.png >/dev/null && [ "$(stat -c%s $1.png 2>/dev/null || echo 0)" -gt 512 ] && break; echo "SHOT_RETRY $1 try=$i"; sleep 5; rm -f $1.png; done; if [ -s $1.png ]; then SHOT_FAILS=0; echo "SHOT $1"; else echo "SCREENSHOT_PIPELINE_BROKEN"; adb logcat -d > logcat-full.txt 2>&1 || true; exit 1; fi; }
             step() { python3 $UI dismiss_anr >/dev/null 2>&1 || true; python3 $UI alive || { fail "$1" "APP_PROCESS_DEAD"; cat $RESULTS; exit 1; }; }
             num() { python3 -c "import sys;print(sys.argv[1].split('=')[-1])" "$1" 2>/dev/null; }
             gt() { python3 -c "import sys;sys.exit(0 if float(sys.argv[1])>float(sys.argv[2]) else 1)" "$1" "$2"; }
