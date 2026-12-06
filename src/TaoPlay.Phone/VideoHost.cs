@@ -6,11 +6,11 @@ using System.Threading.Tasks;
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
-using TaoAura.Video;
 using TaoPlay.Phone.Bll;
 using TaoPlay.Phone.Dal;
 using TaoPlay.Phone.Model;
 using TaoPlay.Platform.Android;
+using TaoAura.Video;
 using Uri = Android.Net.Uri;
 
 namespace TaoPlay.Phone
@@ -32,7 +32,7 @@ namespace TaoPlay.Phone
 
         public void OnSurfaceTextureAvailable(SurfaceTexture surface, int width, int height)
         {
-            _host.OnCarrierSurfaceAvailable(new Surface(surface), width, height);
+            _host.OnCarrierSurfaceAvailable(surface, new Surface(surface), width, height);
         }
 
         public bool OnSurfaceTextureDestroyed(SurfaceTexture surface)
@@ -53,13 +53,14 @@ namespace TaoPlay.Phone
     /// 播放宿主: 自建内核 (设计书路线B)。视频=MediaCodec 硬解直出渲染;
     /// 音频=MediaExtractor+MediaCodec+AudioTrack, 音轨时钟驱动节奏;
     /// seek=flush+重定位; 倍速=AudioTrack PlaybackParams (tempo 口径, 不变调);
-    /// AI/画质引擎经 AuraVideoEngine 挂点接入, 引擎不可用一律直出, 播放永不被引擎挡住。
+    /// 视频帧解码直出, 不经任何画质引擎。
     /// 界面层只负责界面与交互, 全部播放逻辑在这里。
     /// </summary>
     public sealed class VideoHost : IDisposable
     {
         private PlaybackCarrier? _carrier;
         private Surface? _viewSurface;      // 载体纹理就绪后的输出面
+        private SurfaceTexture? _viewTexture;   // 载体纹理本体 (诊断与后续挂点备用)
         private int _viewW, _viewH;
         private KernelSession? _session;
         private readonly List<VideoItem> _playlist = new();
@@ -67,6 +68,7 @@ namespace TaoPlay.Phone
         private string? _currentPath;
         private bool _noHistoryOnce;        // 外部点播 (content:// 临时拷贝) 单次豁免: 不进最近播放、不留续播记录
         private string? _aspectMode;        // null=跟随片源 "16:9" "4:3"
+        private Matrix? _lastAspectMatrix;  // v21 加固②: 最近一次有效比例矩阵 (换片空窗期沿用, 不回退恒等铺满)
         private string? _logPath;
 
         /// <summary>状态文字 (给界面显示)。</summary>
@@ -84,6 +86,8 @@ namespace TaoPlay.Phone
         public bool LoopEnabled { get; set; }
         public long PositionMs => _session?.PositionUs / 1000 ?? 0;
         public long DurationMs => _session?.DurationUs / 1000 ?? 0;
+        /// <summary>v20: 当前片源宽高比 (解码器就绪后有效; 未知为 0), 供播放页竖条落位推画面上沿。</summary>
+        public double VideoAspect => _session?.VideoAspect ?? 0;
 
         // ---------- 载体接线 ----------
 
@@ -115,13 +119,18 @@ namespace TaoPlay.Phone
         {
             var s = _viewSurface;
             if (s != null) _session?.SetSurface(s);
+            // v21 (老板真机「偶发画面漂移」): 换面后补一次比例应用——回前台、列表返回续播等场景
+            // 载体尺寸可能已变, 变换矩阵不重算会沿用旧值导致画面漂移; 换面/转屏路径已有 ApplyAspect, 这里补齐防御。
+            ApplyAspect();
         }
 
-        internal void OnCarrierSurfaceAvailable(Surface surface, int width, int height)
+        internal void OnCarrierSurfaceAvailable(SurfaceTexture texture, Surface surface, int width, int height)
         {
+            _viewTexture = texture;
             _viewSurface = surface;
             _viewW = width;
             _viewH = height;
+            LogLine($"载体面就绪: {width}x{height}"); // 诊断包（对角黑区排查）：视图几何落日志
             var pending = _pendingStart;
             _pendingStart = null;
             if (pending is { } p)
@@ -187,27 +196,40 @@ namespace TaoPlay.Phone
         public void PlayContentUri(Uri uri)
         {
             var ctx = _carrier?.Context;
-            if (ctx == null) return;
-            try
+            var carrier = _carrier;
+            if (ctx == null || carrier == null) return;
+            // 拷贝大文件是重 IO, 全程后台线程, 完成后回主线程起播 (UI 线程同步拷贝会 ANR)
+            Task.Run(() =>
             {
-                var olds = ctx.CacheDir?.ListFiles();
-                if (olds != null)
-                    foreach (var f in olds)
-                        if (f.Name.StartsWith("选中视频_", StringComparison.Ordinal)) f.Delete();
-            }
-            catch (Exception ex) { LogLine($"缓存清理失败: {ex.GetType().Name} {ex.Message}"); }
-            var seg = uri.LastPathSegment ?? "video";
-            var ext = System.IO.Path.GetExtension(seg);
-            if (string.IsNullOrEmpty(ext)) ext = ".mp4";
-            var tmp = new Java.IO.File(ctx.CacheDir!, "选中视频_" + DateTime.Now.Ticks + ext);
-            using (var src = ctx.ContentResolver!.OpenInputStream(uri))
-            {
-                if (src == null) { NotifyStatus("读不到这个视频的内容"); return; }
-                using var dst = new FileStream(tmp.AbsolutePath, FileMode.Create);
-                src.CopyTo(dst);
-            }
-            _noHistoryOnce = true;
-            PlayPath(tmp.AbsolutePath);
+                try
+                {
+                    var olds = ctx.CacheDir?.ListFiles();
+                    if (olds != null)
+                        foreach (var f in olds)
+                            if (f.Name.StartsWith("选中视频_", StringComparison.Ordinal)) f.Delete();
+                }
+                catch (Exception ex) { LogLine($"缓存清理失败: {ex.GetType().Name} {ex.Message}"); }
+                var seg = uri.LastPathSegment ?? "video";
+                var ext = System.IO.Path.GetExtension(seg);
+                if (string.IsNullOrEmpty(ext)) ext = ".mp4";
+                var tmp = new Java.IO.File(ctx.CacheDir!, "选中视频_" + DateTime.Now.Ticks + ext);
+                try
+                {
+                    using (var src = ctx.ContentResolver!.OpenInputStream(uri))
+                    {
+                        if (src == null) { NotifyStatus("读不到这个视频的内容"); return; }
+                        using var dst = new FileStream(tmp.AbsolutePath, FileMode.Create);
+                        src.CopyTo(dst);
+                    }
+                    _noHistoryOnce = true;
+                    carrier.Post(() => PlayPath(tmp.AbsolutePath));
+                }
+                catch (Exception ex)
+                {
+                    LogLine($"外部视频拷贝失败: {ex.GetType().Name} {ex.Message}");
+                    NotifyStatus("读不到这个视频的内容");
+                }
+            });
         }
 
         /// <summary>起播一个内核会话 (旧会话先收干净)。
@@ -246,10 +268,14 @@ namespace TaoPlay.Phone
 
         internal void NotifyEnded()
         {
+            var session = _session;
             if (LoopEnabled && _currentPath != null)
             {
                 var path = _currentPath;
-                Task.Run(() => PlayPath(path));
+                var carrier = _carrier;
+                if (carrier == null) return;
+                // 回主线程重播: 与 UI 线程的 Stop/切集串行, 且会话已被换掉就不重播 (防 _session 竞争)
+                carrier.Post(() => { if (ReferenceEquals(_session, session)) PlayPath(path); });
                 return;
             }
             PlaybackEnded?.Invoke();
@@ -335,7 +361,7 @@ namespace TaoPlay.Phone
         internal void ApplyAspect()
         {
             var c = _carrier;
-            if (c == null || _viewW <= 0 || _viewH <= 0) return;
+            if (c == null) return;
             if (Android.OS.Looper.MyLooper() != Android.OS.Looper.MainLooper)
             {
                 c.Post(ApplyAspectOnUi);
@@ -347,9 +373,19 @@ namespace TaoPlay.Phone
         private void ApplyAspectOnUi()
         {
             var c = _carrier;
-            if (c == null || _viewW <= 0 || _viewH <= 0) return;
+            if (c == null) return;
+            // v21 加固① (老板拍板「偶发画面漂移」): 尺寸账以载体视图实时宽高为准, 纹理回调只作预告——
+            // 首次回调可能给 0 或过期值, 原保护直接跳过, 矩阵停在恒等铺满等下次尺寸变化才跳正 (漂移形状根因)。
+            int w = c.Width > 0 ? c.Width : _viewW;
+            int h = c.Height > 0 ? c.Height : _viewH;
+            if (w <= 0 || h <= 0) return;
             double videoAspect = _session?.VideoAspect ?? 0;
-            if (videoAspect <= 0) videoAspect = (double)_viewW / _viewH;
+            if (videoAspect <= 0)
+            {
+                // v21 加固② (老板拍板): 换片空窗期片源比例未知, 沿用上一版矩阵不动作, 不回退恒等铺满
+                if (_lastAspectMatrix != null) return;
+                videoAspect = (double)w / h;
+            }
             double target = _aspectMode switch
             {
                 "16:9" => 16.0 / 9,
@@ -358,13 +394,21 @@ namespace TaoPlay.Phone
             };
             try
             {
+                // 贴屏变换 (2026-12-05 真机"黑区+变形"终版口径): 载体视图总是把画面内容拉伸铺满
+                // 整个视图, SetTransform 的矩阵作用在拉伸之后的视图坐标上 (真机三版同矩阵同显示实证)。
+                // 所以正确做法不是映射缓冲坐标, 而是让矩阵把"铺满视图的内容"缩放回片源比例并居中:
+                // 全视图 [0,W]x[0,H] → 目标区 (aspect-fit, 最大边铺满、另一边留黑边)。
+                float dw = Math.Min((float)w, (float)(h * target));   // 目标区宽
+                float dh = dw / (float)target;                                   // 目标区高
                 var matrix = new Matrix();
-                double viewAspect = (double)_viewW / _viewH;
-                float sx = 1f, sy = 1f;
-                if (target > viewAspect) sy = (float)(viewAspect / target);   // 片源更宽: 宽铺满, 高收回留黑边
-                else if (target < viewAspect) sx = (float)(target / viewAspect); // 片源更高: 高铺满, 宽收回留黑边
-                matrix.PostScale(sx, sy, _viewW / 2f, _viewH / 2f);
+                // Android Matrix 约定: pre=新变换先作用于坐标, post=后作用。
+                // 要"先缩放后平移"(缩到目标区再搬到中心), 平移必须用 PostTranslate——
+                // v16 用 PreTranslate 实际变成先平移后缩放, 居中偏移被缩放系数一起缩小
+                // (竖屏 1034.5px→264.6px 画面顶到头, 横屏右偏 266.5→215px 右侧黑列), 真机截图逐像素实证。
+                matrix.PostScale(dw / w, dh / h);              // 先把铺满内容缩到目标区
+                matrix.PostTranslate((w - dw) / 2f, (h - dh) / 2f);   // 再平移到视图中心
                 c.SetTransform(matrix);
+                _lastAspectMatrix = matrix;   // v21 加固②: 留存最近一次有效矩阵, 换片空窗期沿用
             }
             catch (Exception ex) { LogLine($"画面比例应用失败: {ex.GetType().Name} {ex.Message}"); }
         }
@@ -420,16 +464,15 @@ namespace TaoPlay.Phone
             private readonly string _path;
             private readonly CancellationTokenSource _cts = new();
             private readonly object _lock = new();
+            private readonly object _audioLock = new();   // _audio 字段的唯一闸门: 换轨/释放与音轨时钟读互斥
             private MediaCodecDecodeStation? _video;
             private AudioPlaybackStation? _audio;
-            private IAuraVideoSink? _sink;
             private Thread? _loop;
-            private Surface? _surface;          // 当前输出面 (视图面或引擎输入面)
-            private bool _directRender = true;  // true=解码直出视图面; false=经引擎
+            private Surface? _surface;          // 当前输出面 (视图面)
             private volatile bool _paused;
             private volatile bool _stopped;
             private long _seekPendingUs = -1;
-            private float _speed = 1f;
+            private volatile float _speed = 1f;
             private long _durationUs;
             private long _lastVideoPtsUs;
             private long _anchorRealNs;         // 无音轨时的系统时钟锚点
@@ -437,6 +480,7 @@ namespace TaoPlay.Phone
             private bool _anchorSet;
             private bool _endNotified;
             private int _videoW, _videoH;
+            private long _lastCapLogMs = long.MinValue;   // v19: 出帧封顶日志节流
 
             public KernelSession(VideoHost host, string path, Surface? viewSurface)
             {
@@ -451,20 +495,37 @@ namespace TaoPlay.Phone
             public int AudioTrackCount => _audio?.AudioTrackCount ?? 0;
             public int SelectedAudioTrack => _audio?.SelectedTrack ?? -1;
 
+            /// <summary>解码器输出缓冲尺寸 (纹理原始方向, 未转正)。</summary>
+            public int BufferWidth => _video?.Width ?? 0;
+            public int BufferHeight => _video?.Height ?? 0;
+            public int BufferRotation => _video?.Rotation ?? 0;
+
             /// <summary>片源宽高比 (解码器就绪后有效; 未知为 0)。竖拍片源带 90/270 旋转时宽高对调。</summary>
             public double VideoAspect
             {
                 get
                 {
-                    if (_videoW <= 0 || _videoH <= 0) return 0;
+                    // v19: 输出尺寸未就绪时回退输入格式里的片源尺寸, 起播第一帧前比例就摆对,
+                    // 不再出现"先按视图比例放一秒错误尺寸再跳正"
+                    int w = _videoW, h = _videoH;
+                    if (w <= 0 || h <= 0)
+                    {
+                        w = _video?.SourceWidth ?? 0;
+                        h = _video?.SourceHeight ?? 0;
+                    }
+                    if (w <= 0 || h <= 0) return 0;
                     int rot = _video?.Rotation ?? 0;
-                    return (rot == 90 || rot == 270) ? (double)_videoH / _videoW : (double)_videoW / _videoH;
+                    return (rot == 90 || rot == 270) ? (double)h / w : (double)w / h;
                 }
             }
 
             private long GetPositionUs()
             {
-                if (_audio is { } a && a.SelectedTrack >= 0) return a.CurrentPtsUs;
+                // 音轨时钟: 锁内读完即出, 换轨/释放期间调用方在此排队, 不会摸到已释放的站
+                lock (_audioLock)
+                {
+                    if (_audio is { } a && a.SelectedTrack >= 0) return a.CurrentPtsUs;
+                }
                 // 无音轨: 按系统时钟推算
                 lock (_lock)
                 {
@@ -476,7 +537,8 @@ namespace TaoPlay.Phone
 
             public void Start(double? resumeMs)
             {
-                _loop = new Thread(RunLoop) { IsBackground = true, Name = "TaoPlay-Video" };
+                // v18: 出帧线程提到 AboveNormal——默认优先级在低端机上会被界面/系统线程饿出 10ms 级抖动
+                _loop = new Thread(RunLoop) { IsBackground = true, Name = "TaoPlay-Video", Priority = ThreadPriority.AboveNormal };
                 _loop.Start(resumeMs);
             }
 
@@ -494,6 +556,9 @@ namespace TaoPlay.Phone
                         Interlocked.Exchange(ref _seekPendingUs, (long)(resumeMs * 1000));
 
                     _host.NotifyStatus("");
+                    // v19: 开站成功后立刻摆一次画面比例——片源尺寸在 TryOpen 就已从输入格式读出,
+                    // 不必等第一帧解码出来才纠正, 消除出画瞬间的错误尺寸闪烁
+                    _host.ApplyAspect();
                     long lastNotifyMs = -1;
                     while (!_cts.IsCancellationRequested)
                     {
@@ -504,7 +569,7 @@ namespace TaoPlay.Phone
                         if (seekUs >= 0)
                         {
                             _video.SeekTo(seekUs);
-                            _audio?.SeekTo(seekUs);
+                            lock (_audioLock) { _audio?.SeekTo(seekUs); }
                             lock (_lock) { _anchorSet = false; _lastVideoPtsUs = seekUs; }
                         }
 
@@ -514,16 +579,27 @@ namespace TaoPlay.Phone
                             continue;
                         }
 
-                        // 出帧: 直出模式按音轨时钟调度渲染时刻; 引擎模式帧交引擎
+                        // 出帧: 按音轨时钟调度渲染时刻
                         var frame = _video.PullFrame(10000, ScheduleRender);
                         if (frame is not null)
                         {
                             _lastVideoPtsUs = frame.PtsUs;
+                            // 节奏闸 (2026-12-05 真机反馈"1.0 却倍速"根因): 主循环全速拉帧塞给解码器
+                            // 定时渲染, 解码器渲染队列装不下就提前上屏=变相倍速。帧提前量超过 40ms
+                            // 就等到剩 20ms 再拉下一帧, 在途帧不超 1-2 个, 速度死跟音轨时钟。
+                            var aheadUs = (long)((frame.PtsUs - GetPositionUs()) * 1000 / Math.Max(_speed, 0.01f));
+                            if (aheadUs > 40_000) Thread.Sleep((int)Math.Min(aheadUs - 20_000, 500_000) / 1000);
                             if (_video.Width > 0 && _video.Width != _videoW)
                             {
                                 _videoW = _video.Width;
                                 _videoH = _video.Height;
-                                _host.ApplyAspect();   // 片源尺寸刚知道, 画面比例这才算得准, 立刻重贴
+                                // 引擎接入 (2026-12-06): 解码器实际输出尺寸就绪, 源尺寸账灌引擎
+                                // (契约「源是多少就以多少输入」; 输入格式账开站时已先灌, 这里按实际账修正)
+                                if (_video.EngineSink is not null)
+                                    AuraVideoEngine.Current.SetVideoSize(_video.Width, _video.Height);
+                                // 解码缓冲已在开站 Configure 前钉到片源尺寸 (建池后改默认值不生效),
+                                // 这里只补一次画面比例: 片源尺寸刚知道, 贴屏矩阵这才算得准。
+                                _host.ApplyAspect();
                             }
                             if (_audio is null)
                             {
@@ -547,26 +623,18 @@ namespace TaoPlay.Phone
                             _host.NotifyTime(posMs, _durationUs / 1000);
                         }
 
-                        // 引擎挂点失活: 摘引擎回直出 (B15/R1 口径)
-                        if (_sink is { IsFailed: true })
-                        {
-                            _host.LogLineSafe("引擎挂点失活, 摘引擎回直出");
-                            try { _sink.Dispose(); } catch (Exception ex) { _host.LogLineSafe($"引擎挂点释放异常: {ex.GetType().Name} {ex.Message}"); }
-                            _sink = null;
-                            _directRender = true;
-                            var s = _surface;
-                            if (s != null) _video.SetOutputSurface(s);
-                        }
-
                         // 结束判定: 视频出干 且 (无音轨 或 音频播完)
-                        if (_video.OutputEnded && (_audio is null || _audio.Finished))
+                        lock (_audioLock)
                         {
-                            if (!_endNotified)
+                            if (_video.OutputEnded && (_audio is null || _audio.Finished))
                             {
-                                _endNotified = true;
-                                _host.NotifyEnded();
+                                if (!_endNotified)
+                                {
+                                    _endNotified = true;
+                                    _host.NotifyEnded();
+                                }
+                                break;
                             }
-                            break;
                         }
                     }
                 }
@@ -580,88 +648,105 @@ namespace TaoPlay.Phone
                 }
             }
 
-            /// <summary>渲染时刻调度: 直出模式按音轨时钟把帧 PTS 换算成系统时刻, 提前 20ms 交给解码器按时刻上屏。
-            /// 已到点 (换算后落在过去) 的帧返回 0=立即上屏——个别机型对过去时间戳会丢帧, 不赌设备行为。</summary>
+            /// <summary>渲染时刻调度 (v18 顿挫感终修): 不再依赖设备定时上屏——
+            /// v17 把未来时刻交给 ReleaseOutputBuffer(renderAtNs), 实测此机型解码器不理会未来
+            /// 时间戳立即上屏, 实际节奏退化成节奏闸 Thread.Sleep (±10-15ms 粒度, 对 33ms 帧间隔
+            /// 误差 30-45%), 这就是平滑时钟修不掉顿挫的根因。
+            /// 现改为: 到点前在本回调内混合等待 (粗睡+末段精化), 到点返回 0 让解码器立即上屏,
+            /// 节拍完全由本线程掌握, 不赌任何设备行为。
+            /// 等待中响应暂停/seek/停止, 控制指令不被卡; 单次等待封顶 200ms 防时钟停摆卡死出帧。</summary>
             private long ScheduleRender(long ptsUs)
             {
-                var clockUs = GetPositionUs();
-                var targetNs = KernelClock.NowNs + (long)((ptsUs - clockUs) * 1000 / Math.Max(_speed, 0.01f)) - 20_000_000;
-                return targetNs > KernelClock.NowNs ? targetNs : 0;
+                var speed = Math.Max(_speed, 0.01f);
+                long waitedMs = 0;
+                while (!_cts.IsCancellationRequested)
+                {
+                    if (_paused || Interlocked.Read(ref _seekPendingUs) >= 0) break;
+                    var aheadMs = (ptsUs - GetPositionUs()) / speed / 1000.0;
+                    if (aheadMs <= 0.5) break;
+                    if (waitedMs >= 200)
+                    {
+                        // v19: 封顶命中=时钟没跟上, 低频采样落日志供归因 (每 5 秒最多一条)
+                        var nowMs = Environment.TickCount64;
+                        if (nowMs - _lastCapLogMs >= 5000)
+                        {
+                            _lastCapLogMs = nowMs;
+                            _host.LogLineSafe($"出帧等待封顶: aheadMs={aheadMs:F1} ptsUs={ptsUs}");
+                        }
+                        break;   // 时钟停摆保护: 最多等 200ms 就出帧
+                    }
+                    if (aheadMs > 3) { Thread.Sleep(2); waitedMs += 2; }
+                    else if (aheadMs > 1) { Thread.Sleep(1); waitedMs += 1; }
+                    else Thread.Sleep(0);          // 末段精化: 剩余不足 1ms, 让出切片即到点
+                }
+                return 0;   // 到点立即渲染, 不带未来时间戳
             }
 
-            /// <summary>开站: 引擎挂点可用走引擎, 否则直出。开站失败如实上报, 不静默。</summary>
+            /// <summary>开站: 解码直出视图面。开站失败如实上报, 不静默。</summary>
             private void OpenStations()
             {
                 var viewSurface = _surface;
-                _audio = new AudioPlaybackStation();
-                bool audioOk = _audio.TryOpen(_path);
-                if (!audioOk) { _audio.Dispose(); _audio = null; }
+                var audio = new AudioPlaybackStation();
+                bool audioOk = audio.TryOpen(_path);
+                if (audioOk && Math.Abs(_speed - 1f) > 0.01f)
+                    audio.SetSpeed(_speed);   // 起播线程先于外部 SetSpeed 到这里时, 记住的倍速在这里补上 (V7)
+                if (!audioOk) audio.Dispose();
+                lock (_audioLock) { _audio = audioOk ? audio : null; }
 
                 _video = new MediaCodecDecodeStation();
                 Surface? decodeSurface = viewSurface;
-                if (viewSurface != null)
-                {
-                    try
-                    {
-                        _sink = AuraVideoEngine.Current.CreateVideoSink(viewSurface);
-                    }
-                    catch (Exception ex)
-                    {
-                        _host.LogLineSafe($"引擎挂点创建失败降级直出: {ex.GetType().Name} {ex.Message}");
-                        _sink = null;
-                    }
-                    if (_sink is not null)
-                    {
-                        decodeSurface = _sink.InputSurface;
-                        _directRender = false;
-                        _sink.SetOutputSurface(viewSurface);
-                    }
-                }
                 if (!_video.TryOpen(_path, decodeSurface))
                 {
                     _video.Dispose();
                     _video = null;
                     return;
                 }
-                _durationUs = Math.Max(_video.DurationUs, _audio?.DurationUs ?? 0);
-                _host.LogLineSafe($"起播: {_path} 直出={_directRender} 音轨={(_audio is null ? "无" : _audio.SelectedTrack.ToString())}");
+                _durationUs = Math.Max(_video.DurationUs, audioOk ? audio.DurationUs : 0);
+                // 引擎接入 (2026-12-06): 挂点在班时先把输入格式里的片源尺寸账灌引擎
+                // (契约「源是多少就以多少输入」; 解码器实际输出尺寸就绪后按实际账修正)
+                if (_video.EngineSink is not null)
+                    AuraVideoEngine.Current.SetVideoSize(_video.SourceWidth, _video.SourceHeight);
+                _host.LogLineSafe($"起播: {_path} 直出={(_video.EngineSink is null ? "是" : "否(引擎挂点在班)")} 音轨={(audioOk ? audio.SelectedTrack.ToString() : "无")}");
             }
 
             public void Pause()
             {
                 _paused = true;
-                _audio?.Pause();
+                lock (_audioLock) { _audio?.Pause(); }
             }
 
             public void Resume()
             {
                 if (_stopped) return;
                 _paused = false;
-                _audio?.Resume();
+                lock (_audioLock) { _audio?.Resume(); }
             }
 
             public void SeekTo(long us)
             {
                 if (_stopped) return;
                 Interlocked.Exchange(ref _seekPendingUs, us);
-                _audio?.SeekTo(us);
+                lock (_audioLock) { _audio?.SeekTo(us); }
             }
 
             public void SetSpeed(float speed)
             {
                 _speed = speed;
-                lock (_lock)
+                lock (_audioLock)
                 {
-                    if (_anchorSet && _audio is null)
+                    lock (_lock)
                     {
-                        _anchorRealNs = KernelClock.NowNs;
-                        _anchorPtsUs = _lastVideoPtsUs;
+                        if (_anchorSet && _audio is null)
+                        {
+                            _anchorRealNs = KernelClock.NowNs;
+                            _anchorPtsUs = _lastVideoPtsUs;
+                        }
                     }
+                    _audio?.SetSpeed(speed);
                 }
-                _audio?.SetSpeed(speed);
             }
 
-            /// <summary>热态换面: 直出模式切解码器出口; 引擎模式切引擎输出。</summary>
+            /// <summary>热态换面: 切解码器出口。</summary>
             public void SetSurface(Surface? newSurface)
             {
                 lock (_lock)
@@ -669,39 +754,31 @@ namespace TaoPlay.Phone
                     _surface = newSurface;
                     if (newSurface is null)
                     {
-                        // 摘面: 引擎挂点暂停输出 (保留最后帧), 解码器出口不动
-                        try { _sink?.SetOutputSurface(null); } catch (Exception ex) { _host.LogLineSafe($"引擎摘面异常: {ex.GetType().Name} {ex.Message}"); }
+                        // 摘面: 解码器同步停渲染——面已销毁还继续往里喂帧会崩 (V2)
+                        _video?.MuteRender();
                         return;
                     }
-                    if (_directRender) _video?.SetOutputSurface(newSurface);
-                    else
-                    {
-                        try { _sink?.SetOutputSurface(newSurface); }
-                        catch (Exception ex)
-                        {
-                            _host.LogLineSafe($"引擎换面失败回直出: {ex.GetType().Name} {ex.Message}");
-                            _sink = null;
-                            _directRender = true;
-                            _video?.SetOutputSurface(newSurface);
-                        }
-                    }
+                    _video?.SetOutputSurface(newSurface);
                 }
             }
 
-            /// <summary>音轨切换: 重开音频站, 播放位置续上 (视频解码器不动)。</summary>
+            /// <summary>音轨切换: 重开音频站, 播放位置续上 (视频解码器不动)。
+            /// 旧站先在锁内摘除再锁外释放——音轨时钟读全程持锁, 不会摸到释放中的站 (V1/V14/D13)。</summary>
             public void SwitchAudioTrack(int trackIndex, long posMs)
             {
                 Task.Run(() =>
                 {
                     try
                     {
-                        _audio?.Dispose();
+                        AudioPlaybackStation? old;
+                        lock (_audioLock) { old = _audio; _audio = null; }
+                        old?.Dispose();
                         var fresh = new AudioPlaybackStation();
                         if (fresh.TryOpen(_path, trackIndex))
                         {
-                            _audio = fresh;
                             fresh.SeekTo(posMs * 1000);
                             if (!_paused) fresh.Resume();
+                            lock (_audioLock) { _audio = fresh; }
                             _host.NotifyStatus($"已切换到音轨 {trackIndex}");
                         }
                         else
@@ -725,12 +802,13 @@ namespace TaoPlay.Phone
                 try { _cts.Cancel(); } catch (Exception ex) { _host.LogLineSafe($"会话取消异常: {ex.GetType().Name} {ex.Message}"); }
                 try { if (!Thread.CurrentThread.Equals(_loop)) _loop?.Join(1000); }
                 catch (Exception ex) { _host.LogLineSafe($"内核循环收尾异常: {ex.GetType().Name} {ex.Message}"); }
-                _audio?.Dispose();
+                lock (_audioLock)
+                {
+                    _audio?.Dispose();
+                    _audio = null;
+                }
                 _video?.Dispose();
-                try { _sink?.Dispose(); } catch (Exception ex) { _host.LogLineSafe($"引擎挂点释放异常: {ex.GetType().Name} {ex.Message}"); }
-                _audio = null;
                 _video = null;
-                _sink = null;
                 _cts.Dispose();
             }
         }

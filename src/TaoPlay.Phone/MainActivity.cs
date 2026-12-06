@@ -13,7 +13,6 @@ using Android.Database;
 using TaoPlay.Phone.Bll;
 using TaoPlay.Phone.Model;
 using TaoPlay.Phone.Dal;
-using TaoAura.Video;
 using TaoPlay.Platform;
 using TaoPlay.Pipeline;
 using OperationCanceledException = System.OperationCanceledException;
@@ -25,7 +24,7 @@ namespace TaoPlay.Phone
     /// <summary>
     /// TaoPlay 手机版 v3.0 重做版 — 核心 (partial, 主页见 MainActivity.Home, 播放页见 MainActivity.Player)。
     /// 设计约定 (Tao 系最新标准):
-    /// · 启动即钉基调: 先按设置应用三象主题 (0水墨/1天灰/2墨夜), 再建界面;
+    /// · 启动即钉基调: 先按设置应用三象主题 (0水墨/1天青/2墨夜), 再建界面;
     /// · 颜色只出自 TaoPalette 事实源, 界面层零写死色值;
     /// · 耗时操作 (扫描/删除/设置落盘) 全部后台线程, 主线程只碰内存与界面;
     /// · 按钮纯图标加大、整格命中; 文案说人话: 报错给可执行指引、状态如实。
@@ -53,7 +52,15 @@ namespace TaoPlay.Phone
         internal LinearLayout _homePanel = null!;
         internal FrameLayout _playerPanel = null!;
         internal TextView _status = null!, _title = null!, _timeCur = null!, _timeDur = null!, _homeHint = null!;   // v3.13 时间拆当前/总时长两处
-        internal TextView _playerStatus = null!, _gestureHint = null!;
+        internal TextView _playerStatus = null!;
+        internal LinearLayout _gestureHint = null!;   // v20: 灵动岛式提示胶囊 (左字+孔位空档+右字, 包住摄像头孔)
+        internal TextView? _gestureHintL, _gestureHintR;   // v20: 胶囊左右两段文字 (孔上无字)
+        internal View? _gestureGap, _gestureBalL, _gestureBalR;   // v20: 孔位空档与左右平衡占位
+        internal Java.Lang.Runnable? _hintHideRun;    // v20: 胶囊 0.7 秒无操作自动收
+        internal FrameLayout? _hudBright, _hudVol;    // v20: 亮度/音量竖条指示 (TaoLive 同款, 左亮右音)
+        internal View? _hudBrightFill, _hudVolFill;   // v20: 竖条填充 (高度=比例)
+        internal IconView? _hudBrightIcon, _hudVolIcon;
+        internal Java.Lang.Runnable? _hudBrightHide, _hudVolHide;   // v20: 竖条 0.7 秒无操作自动收
         internal ListView _list = null!;
         internal LinearLayout _controls = null!, _batchBar = null!;
         internal SeekBar _seek = null!;
@@ -72,6 +79,10 @@ namespace TaoPlay.Phone
         internal Java.Lang.Runnable? _hideUnlockRun;  // v3.22.4 锁定态解锁键 2.5 秒自动消失
         internal long _lockBackArmedMs;           // v3.22.4 锁定态返回键二次确认时间戳
         internal TextView? _aiStatusFps, _aiStatusRes;   // v3.20.5 底栏中间状态小字: 第一行帧率/第二行分辨率
+        internal TopBarInsetsListener? _topBarInsetsListener;   // v21: 顶栏 inset 监听器存字段防 GC
+        internal int _topBarInsetTop = -1;   // v21: 最近一次系统状态栏 inset top (-1=尚未收到回调)
+        internal int _homeInsetTop = -1;     // v25.3: 列表页 (主页/抽屉) 最近一次状态栏 inset top (-1=尚未收到回调)
+        // v25.2: v25.1 状态栏系统条带 (_sysBarStrip/SysBarInsetsListener) 按老板令「状态栏全透明不是主题色」整条拆除
 
         // ---- v3.18.6 拖动进度条预览 ----
         internal LinearLayout? _seekPreview;                 // 拖动中浮层 (预览图+时间)
@@ -88,7 +99,7 @@ namespace TaoPlay.Phone
         internal bool _galleryMode = true;
         internal string _filterKw = "";
         internal readonly Dictionary<string, Bitmap> _thumbs = new();
-        internal readonly HashSet<string> _thumbBusy = new();
+        private readonly object _thumbLock = new();   // 缩略图缓存族 (_thumbs/_thumbFailed/_thumbOrder/_thumbWarmed) 的统一闸门: UI 线程与解码线程并发读写, Dictionary 不加锁会损坏
 
         // ---- 多选与删除 ----
         internal bool _selectMode;
@@ -104,6 +115,31 @@ namespace TaoPlay.Phone
         internal float _gLastX, _gLastY;
         internal int _gMode;       // 0未定 1水平快进 2左侧亮度 3右侧音量
         internal long _gSeekMs;
+        internal float _gBrightStart;   // v20: 亮度手势起点 (绝对映射不跳变)
+        internal int _gVolStart, _gVolLast;   // v20: 音量手势起点档与上次落档
+        internal bool _gEdgeFired;      // v23 四边区: 本次手势边缘动作已触发 (右缘左滑退全屏/呼抽屉, 一次一发)
+        internal long _gLiveSeekLastMs = -100000;   // v24 ⑤: 实时跟手上次跳转时刻 (250ms 节流)
+        internal long _gLiveSeekTarget = long.MinValue;   // v24 ⑤: 实时跟手已跳到的目标位置 (松手去重)
+        internal const float GInsetRatio = 0.20f;   // v23 四边区 (TaoLive vc183 同款): 四边各留 20% 等比——
+                                                    // 快进快退只在中央 60%×60% 起手; 左右 20% 环带=左亮右音;
+                                                    // 右缘左滑=横屏退全屏; 左缘右滑=抽屉开关 (v24 ④); 上下边缘留白防误触
+
+        /// <summary>v23 (老板令「退出播放/切后台/退出都把亮度交还系统」): 手势调的是窗口级亮度覆盖,
+        /// 不交还的话整个应用窗口一直锁在调过的值。恢复 -1=系统默认; 音量本就是系统级无需处理。</summary>
+        internal void RestoreSystemBrightness()
+        {
+            try
+            {
+                var attr = Window?.Attributes;
+                if (attr == null || Window == null) return;
+                if (attr.ScreenBrightness >= 0)
+                {
+                    attr.ScreenBrightness = -1f;
+                    Window.Attributes = attr;
+                }
+            }
+            catch (Exception ex) { AppLog.W($"[safe] 亮度交还系统失败: {ex.Message}"); }
+        }
 
         // ---- 基础设施 ----
         internal readonly Handler _uiHandler = new(Looper.MainLooper!);
@@ -132,26 +168,44 @@ namespace TaoPlay.Phone
             catch (Exception ex) { SaveCrash(ex); throw; }
         }
 
+        // v25.2: ConfigChanges 含 Orientation, 转屏不重建 Activity——这里即时落横屏沉浸 (播放页横屏一律藏状态栏)
+        public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+        {
+            base.OnConfigurationChanged(newConfig);
+            ApplyPlayerImmersive();
+        }
+
         private void OnCreateInner(Bundle? savedInstanceState)
         {
             base.OnCreate(savedInstanceState);
+
+            // v25.2 (老板令「状态栏用全透明而不是主题色」): 状态栏底色是系统默认色块 (全树零处着色),
+            // 这里显式钉成全透明——状态栏区域不再有任何色块, 内容直接铺到状态栏底下。
+#pragma warning disable CA1422 // API 35+ 标弃但仍生效, 全树唯一状态栏着色点, 透明即无色块
+            Window!.SetStatusBarColor(Android.Graphics.Color.Transparent);
+#pragma warning restore CA1422
 
             // 设置目录: 应用私有目录 (无需任何权限)
             AppSettings.BaseDir = GetExternalFilesDir(null)!.AbsolutePath;
             AppSettings.Current = SettingsFile.Load(AppSettings.BaseDir);
             _galleryMode = AppSettings.Current.GalleryMode;   // v3.18.2: 排列模式重启保持
 
-            // v3.18.5: AI 装配挪到启动最前面——模型越早装好, 增强越早可用;
-            // 平台层日志出口在此接上, 引擎按设置档位与认证状态开/关
+            // v3.18.5: 平台层日志出口在此接上
             PlatformLog.Sink = AppLog.W;
             PipelineLog.Sink = AppLog.W;
-            AuraVideoEngine.Current.Initialize(this);
-            AiKernelWiring.Attach(this);   // AI 原生内核随包装载（成功=AI 站开；失败=帧直通引擎，播放不受影响）
+
+            // TaoAura 画质引擎装配 (2026-12-06 引擎接入令): 日志/屏幕账/开关/挂点工厂一次接好, 默认关=直出
+            AuraWiring.Attach(this);
 
             // 启动即钉基调: 界面构建之前先落主题, 深色系统的机器也不许开局错底
-            TaoTheme.ApplyFromSettings();
+            // v25.1 (老板令「主题跟随系统」): 跟随系统开=系统深浅色定主题 (浅→水墨/深→墨夜), 关=沿用上次选的象
+            if (AppSettings.Current.ThemeFollowSystem)
+                TaoTheme.Apply(TaoTheme.FollowSystemId(IsSystemDark()));
+            else
+                TaoTheme.ApplyFromSettings();
 
             EnsureDefaultFolders();
+            TaoUi.EnsureScale(this);   // v20 第9项: 界面构建前装载屏幕短边等比基准
             BuildHome();
             BuildPlayer();
             BuildOverlayPanels();
@@ -199,7 +253,6 @@ namespace TaoPlay.Phone
             {
                 var name = p == null ? "" : System.IO.Path.GetFileName(p);
                 _title.Text = name;
-                UpdateAiStatusText();   // 换片后状态字立即按新片刷新
             });
 
             // v3.13.1: 冷启动也可能带 ACTION_VIEW 进来 (进程没活时点 TaoZip 视频走 OnCreate)
@@ -303,6 +356,7 @@ namespace TaoPlay.Phone
         protected override void OnPause()
         {
             base.OnPause();
+            RestoreSystemBrightness();   // v23 (老板令): 切后台把亮度交还系统, 回来自动按 0.5 起手重调
             try
             {
                 if (!_inPlayer || _host.CurrentPath == null) return;
@@ -330,6 +384,7 @@ namespace TaoPlay.Phone
 
         public override void OnBackPressed()
         {
+            if (_drawerShown) { HideDrawerList(); return; }   // v23: 抽屉开着先收抽屉
             if (TaoPopup.DismissAll()) return;   // 卡片弹层 (菜单/对话框): 返回键先收它
             if (_selectMode) { ExitSelectMode(); return; }
             if (_inPlayer)
@@ -347,6 +402,16 @@ namespace TaoPlay.Phone
 #pragma warning disable CA1422 // OnBackPressed 在 API 33+ 标弃, 但未接预测式返回前仍是唯一出口
             base.OnBackPressed();
 #pragma warning restore CA1422
+        }
+
+        /// <summary>系统删除确认 (requestCode 42) 的结果: 用户点头才把文件从列表摘掉, 取消则不动 (N1)。</summary>
+        protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+        {
+            base.OnActivityResult(requestCode, resultCode, data);
+            if (requestCode != 42) return;
+            var paths = _pendingDeletePaths;
+            _pendingDeletePaths = null;
+            if (resultCode == Result.Ok && paths != null) RemoveFromLists(paths);
         }
 
         public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
@@ -380,6 +445,7 @@ namespace TaoPlay.Phone
 
         protected override void OnDestroy()
         {
+            RestoreSystemBrightness();   // v23 (老板令): 退出应用把亮度交还系统
             _scanCts?.Cancel();
             if (_mediaWatcher != null)
             {
@@ -389,6 +455,8 @@ namespace TaoPlay.Phone
             }
             if (_mediaRescanRun != null) _uiHandler.RemoveCallbacks(_mediaRescanRun);
             ReleaseSeekPreviewResources();
+            try { _lanServer?.Dispose(); } catch (Exception ex) { AppLog.W($"[safe] 投屏服务释放失败: {ex.Message}"); }
+            _lanServer = null;
             _host.Dispose();
             base.OnDestroy();
         }
@@ -673,35 +741,10 @@ namespace TaoPlay.Phone
             {
                 (CurrentSortIcon(), "排列方式", ToggleGalleryMode),
                 (IconKind.Recent, $"最近优先 · {(s.RecentFirst ? "开" : "关")}", ToggleRecentFirst),
+                (IconKind.Theme, $"主题跟随系统 · {(s.ThemeFollowSystem ? "开" : "关")}", ToggleThemeFollowSystem),
                 (IconKind.Refresh, "重扫媒体库", StartScan),
-                (IconKind.Info, "画质增强（实验）", ShowAiEnhanceDialog),
                 (IconKind.Info, "关于", ShowAbout),
             }, belowLeft: true, belowRight: true);
-        }
-
-        /// <summary>画质增强（实验）档位选择：关 / 开（自动）两项。
-        /// 开=引擎按设备能力与认证状态自动调档（Certified 闸门在引擎侧）。</summary>
-        internal void ShowAiEnhanceDialog()
-        {
-            var s = AppSettings.Current;
-            bool on = s.AiEnhanceTier > 0;
-            void Pick(int i)
-            {
-                AppSettings.Current.AiEnhanceTier = i;
-                AppSettings.Current.AiAutoGear = i > 0;
-                AuraVideoEngine.Current.HdrEnabled = i > 0 && AuraVideoEngine.Certified;
-                SaveSettingsSafe();
-                UpdateAiStatusText();   // 档位变化同步顶栏状态
-                if (i > 0 && !AuraVideoEngine.Certified)
-                    TaoUi.Toast(this, "本机未通过画质增强认证, 已按直出播放");
-                else
-                    TaoUi.Toast(this, i == 0 ? "画质增强已关闭" : "画质增强已开（自动档）");
-            }
-            TaoPopup.ShowListDialog(this, "画质增强（实验）\n开=引擎自动调档, 发热/耗电时自动让路", new (string, Action)[]
-            {
-                ($"{(on ? "" : "● ")}关闭（默认）", () => Pick(0)),
-                ($"{(on ? "● " : "")}开（自动）", () => Pick(1)),
-            });
         }
 
         // ================= 通用小工具 =================

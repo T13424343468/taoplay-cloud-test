@@ -35,9 +35,11 @@ namespace TaoPlay.Phone
 
         private static GradientDrawable CardBg(Activity act, float cornerDp = 28)
         {
+            // v20 水玻璃陶瓷浮层 (老板第5项口径): 高透深玻璃底+细白描边, 一处全覆盖
             var gd = new GradientDrawable();
             gd.SetCornerRadius(TaoUi.Dp(act, cornerDp));
-            gd.SetColor(TaoTheme.Face);   // v3.5 ColorOS 弹层: 无描边, 靠投影分层
+            gd.SetColor(FunctionalColors.DarkGlassFill());
+            gd.SetStroke(Math.Max(1, TaoUi.Dp(act, 1)), FunctionalColors.DarkGlassStroke());
             return gd;
         }
 
@@ -82,15 +84,15 @@ namespace TaoPlay.Phone
             overlay.Click += (s, e) => DismissAll();
 
             var card = new LinearLayout(act) { Orientation = Orientation.Vertical, Clickable = true };
-            card.Background = CardBg(act);
+            card.Background = TaoUi.DarkGlassCard(act, 28);
             card.Elevation = 10;
 
             // v3.11: 菜单卡收窄到内容实际需要的宽度 (264 太宽了, 右上呼出时更突兀)
             int cardW = Math.Min(TaoUi.Dp(act, 224), root.Width - TaoUi.Dp(act, 28));
             if (title != null)
             {
-                var tv = new TextView(act) { Text = title, TextSize = 15, Typeface = Typeface.DefaultBold };
-                tv.SetTextColor(TaoTheme.TextSub);
+                var tv = new TextView(act) { Text = title, TextSize = TaoUi.Sp(act, 15), Typeface = Typeface.DefaultBold };
+                tv.SetTextColor(FunctionalColors.OnGlassSub());   // v25: 标题跟玻璃深浅自适应 70% 档
                 tv.SetPadding(TaoUi.Dp(act, 20), TaoUi.Dp(act, 16), TaoUi.Dp(act, 20), TaoUi.Dp(act, 6));
                 card.AddView(tv);
             }
@@ -102,20 +104,20 @@ namespace TaoPlay.Phone
                     // v3.10 菜单行: 左图标 20dp + 右文字, 颜色随主题
                     var row = new LinearLayout(act) { Orientation = Orientation.Horizontal, Clickable = true };
                     row.SetGravity(GravityFlags.CenterVertical);
-                    var ic = TaoUi.MakeIcon(act, icon.Value, 20, TaoTheme.TextMain);
+                    var ic = TaoUi.MakeIcon(act, icon.Value, 20, FunctionalColors.OnGlass());   // v25: 图标跟玻璃深浅自适应 (浅玻璃深图标/深玻璃白图标)
                     ic.Clickable = false; ic.Focusable = false;
                     row.AddView(ic, new LinearLayout.LayoutParams(TaoUi.Dp(act, 20), TaoUi.Dp(act, 20))
                     { LeftMargin = TaoUi.Dp(act, 20), RightMargin = TaoUi.Dp(act, 14) });
-                    var lbl = new TextView(act) { Text = text, TextSize = 16 };
-                    lbl.SetTextColor(TaoTheme.TextMain);
+                    var lbl = new TextView(act) { Text = text, TextSize = TaoUi.Sp(act, 16) };
+                    lbl.SetTextColor(FunctionalColors.OnGlass());   // v25: 文字跟玻璃深浅自适应
                     row.AddView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
                     { RightMargin = TaoUi.Dp(act, 20) });
                     it = row;
                 }
                 else
                 {
-                    var tv = new TextView(act) { Text = text, TextSize = 16, Clickable = true };
-                    tv.SetTextColor(TaoTheme.TextMain);
+                    var tv = new TextView(act) { Text = text, TextSize = TaoUi.Sp(act, 16), Clickable = true };
+                    tv.SetTextColor(FunctionalColors.OnGlass());   // v25: 文字跟玻璃深浅自适应
                     tv.SetPadding(TaoUi.Dp(act, 20), TaoUi.Dp(act, 13), TaoUi.Dp(act, 20), TaoUi.Dp(act, 13));
                     it = tv;
                 }
@@ -168,11 +170,11 @@ namespace TaoPlay.Phone
             overlay.Click += (s, e) => DismissAll();
 
             var card = new LinearLayout(act) { Orientation = Orientation.Vertical, Clickable = true };
-            card.Background = CardBg(act, 28);
+            card.Background = TaoUi.DarkGlassCard(act, 28);
             card.Elevation = 12;
 
-            var tv = new TextView(act) { Text = title, TextSize = 18, Typeface = Typeface.DefaultBold };
-            tv.SetTextColor(TaoTheme.TextMain);
+            var tv = new TextView(act) { Text = title, TextSize = TaoUi.Sp(act, 18), Typeface = Typeface.DefaultBold };
+            tv.SetTextColor(FunctionalColors.OnGlass());   // v25: 标题跟玻璃深浅自适应
             tv.SetPadding(TaoUi.Dp(act, 22), TaoUi.Dp(act, 20), TaoUi.Dp(act, 22), TaoUi.Dp(act, 8));
             card.AddView(tv);
 
@@ -190,8 +192,8 @@ namespace TaoPlay.Phone
                 row.SetPadding(TaoUi.Dp(act, 14), TaoUi.Dp(act, 10), TaoUi.Dp(act, 14), TaoUi.Dp(act, 10));
                 foreach (var (text, onClick, danger) in buttons)
                 {
-                    var b = new TextView(act) { Text = text, TextSize = 16, Gravity = GravityFlags.Center };
-                    b.SetTextColor(danger ? FunctionalColors.Danger() : TaoTheme.Accent);
+                    var b = new TextView(act) { Text = text, TextSize = TaoUi.Sp(act, 16), Gravity = GravityFlags.Center };
+                    b.SetTextColor(danger ? FunctionalColors.Danger() : FunctionalColors.OnGlass());   // v25: 按钮字跟玻璃深浅自适应
                     b.SetPadding(TaoUi.Dp(act, 12), TaoUi.Dp(act, 12), TaoUi.Dp(act, 12), TaoUi.Dp(act, 12));
                     b.Click += (s, e) => { DismissAll(); onClick?.Invoke(); };
                     row.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
@@ -210,8 +212,8 @@ namespace TaoPlay.Phone
         public static void ShowMessage(Activity act, string title, string message,
             (string text, Action? onClick, bool danger)[] buttons)
         {
-            var msg = new TextView(act) { Text = message, TextSize = 15 };
-            msg.SetTextColor(TaoTheme.TextMain);
+            var msg = new TextView(act) { Text = message, TextSize = TaoUi.Sp(act, 15) };
+            msg.SetTextColor(FunctionalColors.OnGlass());   // v25: 正文跟玻璃深浅自适应
             ShowDialog(act, title, msg, buttons);
         }
 
@@ -225,25 +227,25 @@ namespace TaoPlay.Phone
             overlay.Click += (s, e) => DismissAll();
 
             var card = new LinearLayout(act) { Orientation = Orientation.Vertical, Clickable = true };
-            card.Background = CardBg(act, 28);
+            card.Background = TaoUi.DarkGlassCard(act, 28);
             card.Elevation = 12;
 
-            var tv = new TextView(act) { Text = title, TextSize = 18, Typeface = Typeface.DefaultBold };
-            tv.SetTextColor(TaoTheme.TextMain);
+            var tv = new TextView(act) { Text = title, TextSize = TaoUi.Sp(act, 18), Typeface = Typeface.DefaultBold };
+            tv.SetTextColor(FunctionalColors.OnGlass());   // v25: 标题跟玻璃深浅自适应
             tv.SetPadding(TaoUi.Dp(act, 22), TaoUi.Dp(act, 20), TaoUi.Dp(act, 22), TaoUi.Dp(act, 6));
             card.AddView(tv);
 
             foreach (var (text, onClick) in items)
             {
-                var it = new TextView(act) { Text = text, TextSize = 16 };
-                it.SetTextColor(TaoTheme.TextMain);
+                var it = new TextView(act) { Text = text, TextSize = TaoUi.Sp(act, 16) };
+                it.SetTextColor(FunctionalColors.OnGlass());   // v25: 选项跟玻璃深浅自适应
                 it.SetPadding(TaoUi.Dp(act, 22), TaoUi.Dp(act, 13), TaoUi.Dp(act, 22), TaoUi.Dp(act, 13));
                 it.Click += (s, e) => { DismissAll(); onClick(); };
                 card.AddView(it);
             }
 
-            var cancel = new TextView(act) { Text = "取消", TextSize = 15, Gravity = GravityFlags.Center };
-            cancel.SetTextColor(TaoTheme.TextSub);
+            var cancel = new TextView(act) { Text = "取消", TextSize = TaoUi.Sp(act, 15), Gravity = GravityFlags.Center };
+            cancel.SetTextColor(FunctionalColors.OnGlassSub());   // v25: 取消跟玻璃深浅自适应 70% 档
             cancel.Background = CardBg(act, 20);
             cancel.SetPadding(0, TaoUi.Dp(act, 12), 0, TaoUi.Dp(act, 12));
             cancel.Click += (s, e) => DismissAll();

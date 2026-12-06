@@ -15,20 +15,67 @@ namespace TaoPlay.Phone
     /// </summary>
     internal static class TaoUi
     {
-        /// <summary>dp -> px</summary>
-        public static int Dp(Activity act, float dp) => (int)(dp * act.Resources!.DisplayMetrics!.Density);
+        /// <summary>v20 第9项 (老板令「所有页面元素不许写死」): 界面元素按屏幕短边等比换算——
+        /// 短边像素对 390 基准 (TaoLive UiScale vc117 口径简化版, 纯分辨率比例, 不分文字/间距两套)。
+        /// ScreenScale=短边px/(390×首启密度); 横竖屏同短边 → 元素尺寸一致, 横屏不按宽缩放爆炸。
+        /// OnCreate 界面构建前装载。</summary>
+        public static float ScreenScale = 1f;
+
+        /// <summary>v20: 装载等比缩放基准 (OnCreate 界面构建前调用)。首启密度未拍板时落当前密度并存档。</summary>
+        public static void EnsureScale(Activity act)
+        {
+            var dm = act.Resources!.DisplayMetrics!;
+            float shortEdge = Math.Min(dm.WidthPixels, dm.HeightPixels);
+            float densityRef = Model.AppSettings.Current.DensityRef;
+            if (densityRef <= 0)
+            {
+                densityRef = dm.Density;
+                Model.AppSettings.Current.DensityRef = densityRef;
+                try { Dal.SettingsFile.Save(Model.AppSettings.Current); }
+                catch (Exception ex) { AppLog.W($"[safe] 首启密度存档失败: {ex.Message}"); }
+            }
+            ScreenScale = shortEdge / (390f * densityRef);
+            if (ScreenScale <= 0f || float.IsNaN(ScreenScale)) ScreenScale = 1f;
+        }
+
+        /// <summary>dp -> px (v20 起乘屏幕短边等比系数, 全元素随屏走不写死)</summary>
+        public static int Dp(Activity act, float dp) => (int)(dp * act.Resources!.DisplayMetrics!.Density * ScreenScale + 0.5f);
+
+        /// <summary>v20: 字号随屏幕短边等比 (入参 dp 字号出缩放后 dp 值, 渲染层自乘密度; 调用点零改动语义不变)</summary>
+        public static float Sp(Activity act, float v) => v * ScreenScale;
 
         public static float Density(Activity act) => act.Resources!.DisplayMetrics!.Density;
 
         /// <summary>圆角面板底 (控件面, 无描边), 输入框/卡片统一外观。
-        /// v3.5 对齐 ColorOS: 分层靠大圆角 + 柔和投影, 不再画细描边 (道系色板不变)。</summary>
+        /// v3.5 对齐 ColorOS: 分层靠大圆角 + 柔和投影, 不再画细描边 (道系色板不变)。
+        /// v20 水玻璃陶瓷: 控件面改半透明瓷釉 (内容层标准材质, 透而不虚, 陶瓷层次保留)。</summary>
         public static GradientDrawable Card(Activity act, float cornerDp = 24, float strokeDp = 0)
         {
             var gd = new GradientDrawable();
-            gd.SetColor(TaoTheme.Face);
+            var f = TaoTheme.Face;
+            gd.SetColor(Color.Argb(232, f.R, f.G, f.B));   // 瓷釉面微透, 底色隐约可透
             if (strokeDp > 0) gd.SetStroke(Math.Max(1, (int)Math.Ceiling(strokeDp * Density(act))), TaoTheme.Stroke);
             gd.SetCornerRadius(cornerDp * Density(act));
             return gd;
+        }
+
+        /// <summary>v20 水玻璃陶瓷浮层卡 (苹果 Liquid Glass 常规款 × 陶系瓷釉):
+        /// 高透深玻璃底 + 细白描边高光 + 顶部一道高光渐变 (玻璃上缘折光) + 柔和投影。
+        /// 弹层/菜单统一出口, 一处全覆盖。</summary>
+        public static Drawable DarkGlassCard(Activity act, float cornerDp)
+        {
+            float r = cornerDp * Density(act);
+            var baseGd = new GradientDrawable();
+            baseGd.SetCornerRadius(r);
+            baseGd.SetColor(FunctionalColors.DarkGlassFill());
+            baseGd.SetStroke(Math.Max(1, (int)Math.Ceiling(Density(act))), FunctionalColors.DarkGlassStroke());
+
+            var sheen = new GradientDrawable();
+            sheen.SetCornerRadius(r);
+            sheen.SetColors(new[] { FunctionalColors.GlassSheen().ToArgb(), Color.Transparent.ToArgb() });
+            sheen.SetOrientation(GradientDrawable.Orientation.TopBottom);
+
+            return new LayerDrawable(new Drawable[] { baseGd, sheen });
         }
 
         /// <summary>Tao 图标: 全部自绘单色矢量 (TaoIcon.IconView, 与 TaoZip 手机版同一体系),
@@ -67,7 +114,7 @@ namespace TaoPlay.Phone
             pill.Background = Card(act, 24);
 
             var ic = MakeIcon(act, kind, 16, TaoTheme.Accent);
-            var lb = new TextView(act) { Text = label, TextSize = 14 };
+            var lb = new TextView(act) { Text = label, TextSize = Sp(act, 14) };
             lb.SetIncludeFontPadding(false);
             lb.SetTextColor(TaoTheme.TextMain);
             pill.AddView(ic, new LinearLayout.LayoutParams(Dp(act, 18), Dp(act, 18)));
@@ -80,7 +127,7 @@ namespace TaoPlay.Phone
         /// <summary>圆角卡片输入框 (去系统下划线)</summary>
         public static EditText MakeInput(Activity act, string hint)
         {
-            var et = new EditText(act) { Hint = hint, TextSize = 15 };
+            var et = new EditText(act) { Hint = hint, TextSize = Sp(act, 15) };
             et.SetSingleLine(true);
             et.SetTextColor(TaoTheme.TextMain);
             et.SetHintTextColor(TaoTheme.TextSub);
@@ -90,17 +137,27 @@ namespace TaoPlay.Phone
         }
 
         /// <summary>玻璃质感小圆钮 (播放页控制行): 半透明玻璃底 + 居中小图标, 图标显式尺寸不撑满。</summary>
-        public static FrameLayout MakeGlassBtn(Activity act, IconKind kind, float iconDp, Action click)
+        public static FrameLayout MakeGlassBtn(Activity act, IconKind kind, float iconDp, Action click, bool darkGlass = false)
         {
             var btn = new FrameLayout(act);
+            // v20 水玻璃圆钮: 半透明玻璃底 + 边缘高光描边 + 顶部高光渐变 (Liquid Glass 折光) + 陶瓷柔和投影
+            // v24 ⑥ (老板令「播放暂停/解锁键最高对比度」): darkGlass=true 走主题调深玻璃底+深描边, 图标恒白
+            // v25 (老板令「所有按钮配套主题清晰可见」): darkGlass 主钮改主题强调色块+同色深化描边, 图标恒白跳出
             var gd = new GradientDrawable();
             gd.SetShape(ShapeType.Oval);
-            gd.SetColor(FunctionalColors.GlassFill());
-            gd.SetStroke((int)Math.Ceiling(1 * Density(act)), FunctionalColors.GlassStroke());
-            btn.Background = gd;
+            gd.SetColor(darkGlass ? FunctionalColors.AccentFill() : FunctionalColors.GlassFill());
+            gd.SetStroke((int)Math.Ceiling(1 * Density(act)), darkGlass ? FunctionalColors.AccentStroke() : FunctionalColors.GlassStroke());
+            var sheen = new GradientDrawable();
+            sheen.SetShape(ShapeType.Oval);
+            sheen.SetColors(new[] { FunctionalColors.GlassSheen().ToArgb(), Color.Transparent.ToArgb() });
+            sheen.SetOrientation(GradientDrawable.Orientation.TopBottom);
+            btn.Background = new LayerDrawable(new Drawable[] { gd, sheen });
+            btn.Elevation = Dp(act, 2);
             btn.Clickable = true;
 
-            var iv = MakeIcon(act, kind, iconDp, FunctionalColors.OnGlass());
+            // v25 (老板令「浅色配深色、深色配浅色」): 图标跟玻璃底深浅黑白自适应——浅玻璃深图标、深玻璃白图标;
+            // darkGlass 强调主钮图标恒白 (强调色块上白图标三主题统一清晰)
+            var iv = MakeIcon(act, kind, iconDp, darkGlass ? Color.White : FunctionalColors.OnGlass());
             var lp = new FrameLayout.LayoutParams(Dp(act, iconDp), Dp(act, iconDp));
             lp.Gravity = GravityFlags.Center;
             btn.AddView(iv, lp);

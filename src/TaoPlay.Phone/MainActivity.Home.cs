@@ -26,24 +26,26 @@ namespace TaoPlay.Phone
 
             _homePanel = new LinearLayout(this) { Orientation = Orientation.Vertical, Background = new ColorDrawable(TaoTheme.Bg) };
             _homePanel.SetPadding(TaoUi.Dp(this, 20), TaoUi.StatusBarHeight(this) + TaoUi.Dp(this, 8), TaoUi.Dp(this, 20), 0);
+            // v25.3 (老板令「列表页内容避让状态栏」): 状态栏全透明后内容直铺到状态栏底下,
+            // 静态资源高度在部分机型不准——挂真实 inset 监听, 按系统实报下移内容区。
+            _homePanel.SetOnApplyWindowInsetsListener(new HomeInsetsListener(this));
             _root.AddView(_homePanel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
             // ---- 品牌行: 品牌图标 + 软件名 (纯展示) + 右上两钮 (主题/设置, v3.10 其余功能收进设置钮的菜单卡片) ----
             var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             titleRow.SetGravity(GravityFlags.CenterVertical);
 
-            // 品牌钮: 27dp 图标方块套在 48dp 命中区里, 纯展示不可点
+            // v21 (老板令「真实图标+左对齐」): 品牌改真实自绘图标 (同套 IconView 体系, 不再用文字凑),
+            // 方块贴齐内容左缘 —— 48dp 命中区居中曾让图标比下方内容缩进 10dp, 现命中区收窄到方块本身
+            // v24 ⑨ (老板令「真实图标也没有接上」): 品牌位直接接桌面同款真实图标 (太极八卦, 包内已有),
+            // 不再用临时画的圆底播放三角; 图标本体自带圆角白底, 不再叠色块。
             var brandHit = new FrameLayout(this) { Clickable = false };
-            var brand = new TextView(this) { Text = "▶", TextSize = 13, Gravity = GravityFlags.Center };
-            brand.SetTextColor(TaoTheme.Bg);
-            var brandBg = new GradientDrawable();
-            brandBg.SetCornerRadius(TaoUi.Dp(this, 14));   // v3.5 ColorOS 圆角方块: 更圆润
-            brandBg.SetColor(TaoTheme.Accent);
-            brand.Background = brandBg;
+            var brand = new ImageView(this);
+            brand.SetImageResource(Resource.Mipmap.appicon);
             brandHit.AddView(brand, new FrameLayout.LayoutParams(TaoUi.Dp(this, 27), TaoUi.Dp(this, 27), GravityFlags.Center));
-            titleRow.AddView(brandHit, TaoUi.Dp(this, 48), TaoUi.Dp(this, 48));
+            titleRow.AddView(brandHit, TaoUi.Dp(this, 27), TaoUi.Dp(this, 48));
 
-            var title = new TextView(this) { Text = "TaoPlay", TextSize = 22, Typeface = Typeface.DefaultBold };
+            var title = new TextView(this) { Text = "TaoPlay", TextSize = TaoUi.Sp(this, 22), Typeface = Typeface.DefaultBold };
             title.SetTextColor(TaoTheme.TextMain);
             title.SetMaxLines(1);
             title.Ellipsize = TextUtils.TruncateAt.End;
@@ -56,7 +58,7 @@ namespace TaoPlay.Phone
             _homePanel.AddView(titleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
             // ---- 状态行: 点状态行可重试授权/重扫 ----
-            _status = new TextView(this) { Text = "正在准备…", TextSize = 13 };
+            _status = new TextView(this) { Text = "正在准备…", TextSize = TaoUi.Sp(this, 13) };
             _status.SetTextColor(TaoTheme.TextSub);
             _status.SetPadding(0, TaoUi.Dp(this, 8), 0, TaoUi.Dp(this, 4));
             _status.Click += (s, e) => { if (!MediaPermissionGranted) RequestStorageAccess(); else StartScan(); };
@@ -90,16 +92,63 @@ namespace TaoPlay.Phone
                 if (!_thumbPaused) RefreshVisibleThumbs();
             };
             // 行点击/长按都在 HomeRow 里处理, 列表不再接管单击
-            _homePanel.AddView(_list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, 1f));
+            // v21 (老板真机「列表与搜索框间距过小」): 原列表与搜索框零间距, 补 12dp 上边距
+            _homePanel.AddView(_list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, 1f) { TopMargin = TaoUi.Dp(this, 12) });
+
+            ApplyHomePadding();   // v25.3: 重建界面 (换主题) 后按最近一次 inset 重落列表页避让
+        }
+
+        // v25.3 (老板令「列表页内容避让状态栏」): 主页与抽屉两个列表页按真实系统栏 inset 下移内容,
+        // 不再赌静态资源高度 (部分机型不准)。inset 来自系统回调, 未收到前现读/静态高度兜底。
+        internal void OnHomeInset(int insetTop)
+        {
+            _homeInsetTop = insetTop;
+            ApplyHomePadding();
+        }
+
+        private void ApplyHomePadding()
+        {
+            int insetTop = _homeInsetTop;
+            if (insetTop < 0) insetTop = ReadSystemBarTopInset();          // 尚未收到回调时现读一次
+            if (insetTop <= 0) insetTop = TaoUi.StatusBarHeight(this);     // 再兜底静态高度
+            _homePanel?.SetPadding(TaoUi.Dp(this, 20), insetTop + TaoUi.Dp(this, 8), TaoUi.Dp(this, 20), 0);
+            if (_drawerCol != null)
+            {
+                int pad = TaoUi.Dp(this, 14);
+                _drawerCol.SetPadding(pad, pad + Math.Max(insetTop, 0), pad, pad);
+            }
+        }
+
+        /// <summary>v25.3 主页 inset 监听: 系统派发 inset 变化时动态重落列表页避让。存字段防 GC。</summary>
+        internal sealed class HomeInsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+        {
+            private readonly MainActivity _a;
+            public HomeInsetsListener(MainActivity a) { _a = a; }
+            public WindowInsets OnApplyWindowInsets(View? v, WindowInsets? insets)
+            {
+                int top = 0;
+                if (insets != null)
+                {
+                    if (OperatingSystem.IsAndroidVersionAtLeast(30))
+                        top = insets.GetInsets(WindowInsets.Type.SystemBars())?.Top ?? 0;
+                    else top = insets.SystemWindowInsetTop;
+                }
+                _a.OnHomeInset(top);
+                return insets!;
+            }
         }
 
         /// <summary>浮层: 主页提示条 / 批量操作栏 (盖在最上层)。</summary>
         private void BuildOverlayPanels()
         {
+            // v25.2 (老板令「状态栏用全透明而不是主题色」): v25.1 的系统条带整条拆掉——
+            // 状态栏区域不加任何底色, 系统状态栏图标直接浮在应用内容上 (edge-to-edge 本就透明),
+            // 主页透出主题底、播放页透出画面, 不再有任何色带。
+
             // 主页浮动提示条 (snackbar 风格: 挂根布局底部, 不挤进排版流)
             _homeHint = new TextView(this)
             {
-                TextSize = 14,
+                TextSize = TaoUi.Sp(this, 14),
                 Visibility = ViewStates.Gone,
                 Gravity = GravityFlags.Center,
             };
@@ -120,7 +169,7 @@ namespace TaoPlay.Phone
             _batchBar.SetBackgroundColor(TaoTheme.Face);
             _batchBar.SetPadding(TaoUi.Dp(this, 18), TaoUi.Dp(this, 8), TaoUi.Dp(this, 18), TaoUi.Dp(this, 8));
             _batchBar.Elevation = 6;
-            _selCount = new TextView(this) { Text = "勾选要删除的视频", TextSize = 14 };
+            _selCount = new TextView(this) { Text = "勾选要删除的视频", TextSize = TaoUi.Sp(this, 14) };
             _selCount.SetTextColor(TaoTheme.TextMain);
             _batchBar.AddView(_selCount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             _batchBar.AddView(BatchBtn("全选", TaoTheme.TextMain, BatchToggleAll),
@@ -133,14 +182,217 @@ namespace TaoPlay.Phone
             _batchBar.AddView(BatchBtn("取消", TaoTheme.TextSub, ExitSelectMode),
                               new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
             _root.AddView(_batchBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom));
+
+            BuildDrawer();   // v23: 高透抽屉列表 (竖屏右缘左滑呼出)
         }
+
+        // ================= 高透抽屉列表 (v23, 老板令「竖屏右缘左滑呼出同款列表页」) =================
+
+        private FrameLayout? _drawerOverlay;
+        private FrameLayout? _drawerPanel;
+        private LinearLayout? _drawerCol;   // v25.3: 存字段, 状态栏 inset 变化时同步下移抽屉内容
+        private EditText? _drawerSearch;
+        private ListView? _drawerList;
+        private DrawerAdapter? _drawerAdapter;
+        private bool _drawerShown;
+
+        /// <summary>构建抽屉: 高透玻璃面板 (跟主题) 从右侧滑入, 搜索框+视频列表 (小预览图+恒定行高+跑马灯文件名)。</summary>
+        private void BuildDrawer()
+        {
+            _drawerOverlay = new FrameLayout(this) { Visibility = ViewStates.Gone };
+            _drawerOverlay.SetBackgroundColor(Color.Argb(90, 0, 0, 0));
+            _drawerOverlay.Click += (s, e) => HideDrawerList();   // 点面板外面收回
+            _root.AddView(_drawerOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+            _drawerPanel = new FrameLayout(this);
+            var panelBg = new GradientDrawable();
+            // v24 ④ (老板令「抽屉改左缘往右滑」): 面板从左滑入, 圆角翻到右侧
+            panelBg.SetCornerRadii(new float[] { 0, 0, TaoUi.Dp(this, 28), TaoUi.Dp(this, 28), TaoUi.Dp(this, 28), TaoUi.Dp(this, 28), 0, 0 });
+            panelBg.SetColor(FunctionalColors.DarkGlassFill());
+            panelBg.SetStroke(Math.Max(1, TaoUi.Dp(this, 1)), FunctionalColors.DarkGlassStroke());
+            _drawerPanel.Background = panelBg;
+            _drawerPanel.Elevation = 8;
+            // v24 ④ (老板令「竖屏全屏宽, 横屏=竖屏宽度」): 宽度不跟横屏放大, 恒按短边
+            _drawerOverlay.AddView(_drawerPanel, new FrameLayout.LayoutParams(DrawerWidth(), ViewGroup.LayoutParams.MatchParent, GravityFlags.Start));
+
+            var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            _drawerCol = col;   // v25.3: 状态栏 inset 避让落点
+            var pad = TaoUi.Dp(this, 14);
+            col.SetPadding(pad, pad + Math.Max(_homeInsetTop, 0), pad, pad);
+
+            var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            head.SetGravity(GravityFlags.CenterVertical);
+            var title = new TextView(this) { Text = "视频列表", TextSize = TaoUi.Sp(this, 17), Typeface = Typeface.DefaultBold };
+            title.SetTextColor(TaoTheme.TextMain);
+            head.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            var close = new TextView(this) { Text = "✕", TextSize = TaoUi.Sp(this, 18), Gravity = GravityFlags.Center, Clickable = true };
+            close.SetTextColor(TaoTheme.TextMain);
+            close.SetPadding(TaoUi.Dp(this, 12), TaoUi.Dp(this, 6), TaoUi.Dp(this, 4), TaoUi.Dp(this, 6));
+            close.Click += (s, e) => HideDrawerList();
+            head.AddView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+            col.AddView(head);
+
+            _drawerSearch = TaoUi.MakeInput(this, "搜索视频名称…");
+            _drawerSearch.TextChanged += (s, e) =>
+            {
+                _filterKw = e.Text?.ToString() ?? "";
+                RebuildFiltered();
+            };
+            col.AddView(_drawerSearch, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            { TopMargin = TaoUi.Dp(this, 12) });
+
+            _drawerAdapter = new DrawerAdapter(this);
+            _drawerList = new ListView(this)
+            {
+                Adapter = _drawerAdapter,
+                Divider = null,
+                DividerHeight = 0,
+                ScrollBarStyle = ScrollbarStyles.OutsideOverlay,
+            };
+            _drawerList.ScrollStateChanged += (s, e) =>
+            {
+                _thumbPaused = e.ScrollState != global::Android.Widget.ScrollState.Idle;
+                if (!_thumbPaused) RefreshVisibleThumbs();
+            };
+            col.AddView(_drawerList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, 1f)
+            { TopMargin = TaoUi.Dp(this, 10) });
+
+            _drawerPanel.AddView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        }
+
+        /// <summary>v24 ④: 抽屉宽度——竖屏=全屏宽, 横屏=竖屏 (短边) 宽度, 不跟横屏放大。</summary>
+        private int DrawerWidth()
+        {
+            var m = Resources!.DisplayMetrics!;
+            int shortEdge = Math.Min(m.WidthPixels, m.HeightPixels);
+            return m.WidthPixels <= m.HeightPixels ? m.WidthPixels : shortEdge;
+        }
+
+        /// <summary>呼出抽屉 (左缘往右滑, 横竖屏统一): 玻璃跟主题, 面板从左滑入。</summary>
+        internal void ShowDrawerList()
+        {
+            if (_drawerOverlay == null || _drawerShown) return;
+            _drawerShown = true;
+            // 每次呼出重取玻璃 (换肤后不残留旧色)
+            var panelBg = new GradientDrawable();
+            panelBg.SetCornerRadii(new float[] { 0, 0, TaoUi.Dp(this, 28), TaoUi.Dp(this, 28), TaoUi.Dp(this, 28), TaoUi.Dp(this, 28), 0, 0 });
+            panelBg.SetColor(FunctionalColors.DarkGlassFill());
+            panelBg.SetStroke(Math.Max(1, TaoUi.Dp(this, 1)), FunctionalColors.DarkGlassStroke());
+            _drawerPanel!.Background = panelBg;
+            _drawerSearch!.Text = _filterKw;   // 与主页搜索词同步
+            _drawerAdapter!.NotifyDataSetChanged();
+            _drawerOverlay.Visibility = ViewStates.Visible;
+            // v24 ④: 从左滑入——未量宽前按计算宽兜底
+            int w = _drawerPanel.Width > 0 ? _drawerPanel.Width : DrawerWidth();
+            _drawerPanel.TranslationX = -w;
+            _drawerPanel.Animate()!.TranslationX(0).SetDuration(220);
+        }
+
+        /// <summary>收抽屉: 点外面/点关闭/点文件起播/左缘再滑都走这里。</summary>
+        internal void HideDrawerList()
+        {
+            if (_drawerOverlay == null || !_drawerShown) return;
+            _drawerShown = false;
+            _drawerSearch!.ClearFocus();
+            int w = _drawerPanel!.Width > 0 ? _drawerPanel.Width : DrawerWidth();
+            _drawerPanel!.Animate()!.TranslationX(-w).SetDuration(180)
+                .WithEndAction(new Java.Lang.Runnable(() => { if (!_drawerShown) _drawerOverlay!.Visibility = ViewStates.Gone; }));
+        }
+
+        /// <summary>抽屉小行: 预览图 72×42dp 恒定行高 + 等比完整显示; 文件名单行跑马灯 (播放页标题同款)。</summary>
+        internal View BuildDrawerRow()
+        {
+            var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            row.SetGravity(GravityFlags.CenterVertical);
+            row.SetPadding(TaoUi.Dp(this, 10), TaoUi.Dp(this, 6), TaoUi.Dp(this, 10), TaoUi.Dp(this, 6));
+
+            var thumb = new ImageView(this) { Background = new ColorDrawable(TaoTheme.TextSub) };   // v25 ④: 占位底加深 (Stroke 天青档太淡), 载图前清晰可辨
+            thumb.SetScaleType(ImageView.ScaleType.CenterCrop);   // v25 (老板令「预览图就是卡片」): 等比铺满整个框不露底色边, 宽度跟比例走
+            var thumbBg = new GradientDrawable();
+            thumbBg.SetColor(TaoTheme.TextSub);
+            thumbBg.SetCornerRadius(TaoUi.Dp(this, 10));
+            thumb.Background = thumbBg;
+            thumb.OutlineProvider = ViewOutlineProvider.Background;
+            thumb.ClipToOutline = true;
+            row.AddView(thumb, new LinearLayout.LayoutParams(TaoUi.Dp(this, 72), TaoUi.Dp(this, 42)));
+
+            var tc = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            tc.SetPadding(TaoUi.Dp(this, 10), 0, 0, 0);
+            var name = new TextView(this) { TextSize = TaoUi.Sp(this, 14) };
+            name.SetTextColor(TaoTheme.TextMain);
+            name.SetSingleLine(true);
+            name.Ellipsize = TextUtils.TruncateAt.Marquee;   // v23: 显示不完整就循环滚动
+            name.SetMarqueeRepeatLimit(-1);
+            var size = new TextView(this) { TextSize = TaoUi.Sp(this, 11) };
+            size.SetTextColor(TaoTheme.TextSub);
+            tc.AddView(name);
+            tc.AddView(size);
+            row.AddView(tc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+            return row;
+        }
+
+        /// <summary>抽屉列表适配器: 数据与主页同源 (_filtered), 行样式独立小尺寸。</summary>
+        internal class DrawerAdapter : BaseAdapter<VideoItem>
+        {
+            private readonly MainActivity _act;
+            public DrawerAdapter(MainActivity act) { _act = act; }
+            public override VideoItem this[int position] => _act._filtered[position];
+            public override int Count => _act._filtered.Count;
+            public override long GetItemId(int position) => position;
+
+            public override View GetView(int position, View? convertView, ViewGroup? parent)
+            {
+                var item = _act._filtered[position];
+                LinearLayout row;
+                ImageView thumb;
+                TextView name, size;
+                if (convertView is LinearLayout hr)
+                {
+                    row = hr;
+                    thumb = (ImageView)row.GetChildAt(0)!;
+                    var tc = (LinearLayout)row.GetChildAt(1)!;
+                    name = (TextView)tc.GetChildAt(0)!;
+                    size = (TextView)tc.GetChildAt(1)!;
+                }
+                else
+                {
+                    row = (LinearLayout)_act.BuildDrawerRow();
+                    thumb = (ImageView)row.GetChildAt(0)!;
+                    var tc = (LinearLayout)row.GetChildAt(1)!;
+                    name = (TextView)tc.GetChildAt(0)!;
+                    size = (TextView)tc.GetChildAt(1)!;
+                    row.Clickable = true;
+                    row.Click += (s, e) =>
+                    {
+                        var p = (string)((LinearLayout)s!).Tag!;
+                        var pos = _act._filtered.FindIndex(v => v.Path == p);
+                        if (pos < 0) return;
+                        _act.HideDrawerList();
+                        _act.ShowPlayer(true);
+                        _act._host.PlayList(_act._filtered, pos);
+                    };
+                }
+                row.Tag = item.Path;
+                name.Text = item.Name;
+                name.Selected = true;   // 跑马灯滚动需选中态
+                size.Text = item.SizeText;
+                thumb.Tag = item.Path;
+                lock (_act._thumbLock)
+                {
+                    if (_act._thumbs.TryGetValue(item.Path, out var ready)) { thumb.SetImageBitmap(ready); _act.ApplyThumbAspect(thumb, ready, 42); }
+                    else { thumb.SetImageBitmap(null); _act.ApplyThumbAspect(thumb, null, 42); _act.LoadThumb(item.Path, thumb); }
+                }
+                return row;
+            }
+        }
+
 
         /// <summary>危险操作色: 功能色统一从 FunctionalColors 取 (全应用唯一写字面色的地方)。</summary>
         private static Color DangerColor() => FunctionalColors.Danger();
 
         private TextView BatchBtn(string text, Color color, Action click)
         {
-            var b = new TextView(this) { Text = text, TextSize = 15, Gravity = GravityFlags.Center };
+            var b = new TextView(this) { Text = text, TextSize = TaoUi.Sp(this, 15), Gravity = GravityFlags.Center };
             b.SetTextColor(color);
             b.SetPadding(TaoUi.Dp(this, 18), TaoUi.Dp(this, 10), TaoUi.Dp(this, 18), TaoUi.Dp(this, 10));
             b.Click += (s, e) => click();
@@ -194,18 +446,47 @@ namespace TaoPlay.Phone
             TaoUi.Toast(this, _galleryMode ? "图文排列" : "紧凑排列");
         }
 
-        /// <summary>主题切换: 点一下换下一象, 落盘后原位重绘 (v3.13 只重画样式, 不再 Recreate 动列表数据)</summary>
+        /// <summary>主题切换: 点一下换下一象, 落盘后原位重绘 (v3.13 只重画样式, 不再 Recreate 动列表数据)。
+        /// v25.1 (老板令「主题跟随系统」): 手动换象即视为接管, 自动关掉跟随系统, 选哪象就钉哪象。</summary>
         private void CycleTheme()
         {
             var s = AppSettings.Current;
-            string[] themeNames = { "水墨", "天灰", "墨夜" };
+            string[] themeNames = { "水墨", "天青", "墨夜" };
             var next = (s.TaoThemeId + 1) % 3;
             s.TaoThemeId = next;
             s.ThemeMode = themeNames[next];
+            bool wasFollow = s.ThemeFollowSystem;
+            if (wasFollow) s.ThemeFollowSystem = false;   // 手动接管: 不再被系统深浅色带跑
             SaveSettingsSafe();
             TaoTheme.Apply(next);
             ReapplyTheme();
-            TaoUi.Toast(this, $"已换{themeNames[next]}象");
+            TaoUi.Toast(this, wasFollow ? $"已换{themeNames[next]}象 (跟随系统已关)" : $"已换{themeNames[next]}象");
+        }
+
+        /// <summary>v25.1 系统当前是否深色模式 (读系统深浅色配置, 与应用主题无关)。
+        /// 原生常量: UI_MODE_NIGHT_MASK=0x30 / UI_MODE_NIGHT_YES=0x20。</summary>
+        internal bool IsSystemDark() =>
+            ((int)Resources!.Configuration!.UiMode & 0x30) == 0x20;
+
+        /// <summary>v25.1 (老板令「主题跟随系统」): 菜单开关。开=系统浅色→水墨/系统深色→墨夜, 当场生效;
+        /// 关=钉在当前象, 系统深浅色不再带跑。</summary>
+        private void ToggleThemeFollowSystem()
+        {
+            var s = AppSettings.Current;
+            s.ThemeFollowSystem = !s.ThemeFollowSystem;
+            SaveSettingsSafe();
+            if (s.ThemeFollowSystem)
+            {
+                int want = TaoTheme.FollowSystemId(IsSystemDark());
+                TaoTheme.Apply(want);
+                ReapplyTheme();
+                TaoUi.Toast(this, IsSystemDark() ? "跟随系统: 已切墨夜" : "跟随系统: 已切水墨");
+            }
+            else
+            {
+                ReapplyTheme();   // 菜单行文案要刷新, 主题不动
+                TaoUi.Toast(this, "跟随系统: 已关, 钉住当前象");
+            }
         }
 
         // ================= 列表与过滤 =================
@@ -222,6 +503,7 @@ namespace TaoPlay.Phone
                 if (kw == "" || v.Name.Contains(kw, StringComparison.OrdinalIgnoreCase))
                     _filtered.Add(v);
             _adapter.NotifyDataSetChanged();
+            _drawerAdapter?.NotifyDataSetChanged();   // v23: 抽屉列表与主页同源, 过滤变化同步刷
             WarmThumbsInBackground(src);   // v3.16: 数据就绪即后台预热, 首次进列表也命中缓存毫秒级回贴
         }
 
@@ -237,7 +519,7 @@ namespace TaoPlay.Phone
             var queue = new List<string>();
             foreach (var v in snapshot)
             {
-                                if (_thumbWarmed.Contains(v.Path)) continue;
+                lock (_thumbLock) { if (_thumbWarmed.Contains(v.Path)) continue; }
                 queue.Add(v.Path);
             }
             if (queue.Count == 0) return;
@@ -248,8 +530,11 @@ namespace TaoPlay.Phone
                 {
                     foreach (var p in queue)
                     {
-                        if (_thumbWarmed.Contains(p)) continue;
-                        _thumbWarmed.Add(p);
+                        lock (_thumbLock)
+                        {
+                            if (_thumbWarmed.Contains(p)) continue;
+                            _thumbWarmed.Add(p);
+                        }
                         _ = DecodeThumb(p);   // 闸门 3 路并发消化, 可见行与预热同队
                     }
                 }
@@ -369,7 +654,7 @@ namespace TaoPlay.Phone
             row.Background = TaoUi.Card(this, 24);   // v3.5 ColorOS 卡片: 大圆角无描边, 靠投影分层
             row.Elevation = 4;
 
-            var chk = new TextView(this) { TextSize = 20, Visibility = ViewStates.Gone };
+            var chk = new TextView(this) { TextSize = TaoUi.Sp(this, 20), Visibility = ViewStates.Gone };
             chk.SetTextColor(TaoTheme.Accent);
             chk.SetIncludeFontPadding(false);
             row.AddView(chk, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
@@ -378,9 +663,9 @@ namespace TaoPlay.Phone
             if (mode == "t")
             {
                 var tcol = new LinearLayout(this) { Orientation = Orientation.Vertical };
-                var tTitle = new TextView(this) { TextSize = 16 };
+                var tTitle = new TextView(this) { TextSize = TaoUi.Sp(this, 16) };
                 tTitle.SetTextColor(TaoTheme.TextMain);
-                var tSize = new TextView(this) { TextSize = 12 };
+                var tSize = new TextView(this) { TextSize = TaoUi.Sp(this, 12) };
                 tSize.SetTextColor(TaoTheme.TextSub);
                 tcol.AddView(tTitle);
                 tcol.AddView(tSize);
@@ -389,20 +674,27 @@ namespace TaoPlay.Phone
             }
             else
             {
-                var thumb = new ImageView(this) { Background = new ColorDrawable(TaoTheme.Stroke) };
+                var thumb = new ImageView(this) { Background = new ColorDrawable(TaoTheme.TextSub) };   // v25 ④: 占位底加深 (Stroke 天青档太淡), 载图前清晰可辨
+                // v23 (老板令「预览图对齐右侧显示最大高度」): 高度不再写死 64dp, 撑满行高 (行高由右侧文字块决定),
+                // 最小 64dp 兜底防一行标题时缩成条;
+                // v25 (老板令「预览图就是卡片, 卡片就是预览图」): 等比铺满整个框不露两条底色边——
+                // 宽度按真实比例给够 (ApplyThumbAspect), 万一宽度被保底/封顶钳住就等比裁切铺满, 任何情况不露边。
                 thumb.SetScaleType(ImageView.ScaleType.CenterCrop);
                 // v3.5 ColorOS 圆角缩略图: 占位底与帧图都走同一圆角裁切
                 var thumbBg = new GradientDrawable();
-                thumbBg.SetColor(TaoTheme.Stroke);
+                thumbBg.SetColor(TaoTheme.TextSub);
                 thumbBg.SetCornerRadius(TaoUi.Dp(this, 14));
                 thumb.Background = thumbBg;
                 thumb.OutlineProvider = ViewOutlineProvider.Background;
                 thumb.ClipToOutline = true;
-                row.AddView(thumb, new LinearLayout.LayoutParams(TaoUi.Dp(this, 110), TaoUi.Dp(this, 64)) { RightMargin = TaoUi.Dp(this, 14) });
+                var thumbLp = new LinearLayout.LayoutParams(TaoUi.Dp(this, 110), ViewGroup.LayoutParams.MatchParent) { RightMargin = TaoUi.Dp(this, 14) };
+                thumbLp.Gravity = GravityFlags.CenterVertical;
+                thumb.SetMinimumHeight(TaoUi.Dp(this, 64));
+                row.AddView(thumb, thumbLp);
                 var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-                var t2 = new TextView(this) { TextSize = 16 };
+                var t2 = new TextView(this) { TextSize = TaoUi.Sp(this, 16) };
                 t2.SetTextColor(TaoTheme.TextMain);
-                var size = new TextView(this) { TextSize = 12 };
+                var size = new TextView(this) { TextSize = TaoUi.Sp(this, 12) };
                 size.SetTextColor(TaoTheme.TextSub);
                 col.AddView(t2);
                 col.AddView(size);
@@ -479,14 +771,19 @@ namespace TaoPlay.Phone
                     BindCheck(chk, item);
                     BindProgress(col, item);
                     thumb.Tag = item.Path;
-                    if (_act._thumbs.TryGetValue(item.Path, out var ready))
+                    lock (_act._thumbLock)
                     {
-                        thumb.SetImageBitmap(ready);
-                    }
-                    else
-                    {
-                        thumb.SetImageBitmap(null);
-                        _act.LoadThumb(item.Path, thumb);
+                        if (_act._thumbs.TryGetValue(item.Path, out var ready))
+                        {
+                            thumb.SetImageBitmap(ready);
+                            _act.ApplyThumbAspect(thumb, ready);
+                        }
+                        else
+                        {
+                            thumb.SetImageBitmap(null);
+                            _act.ApplyThumbAspect(thumb, null);
+                            _act.LoadThumb(item.Path, thumb);
+                        }
                     }
                 }
                 wrap.Tag = item.Path;
@@ -524,13 +821,46 @@ namespace TaoPlay.Phone
         /// <summary>给可见行补图 (v3.13 重构): 解码统一走 DecodeThumb (内存→磁盘→取帧), 出图回贴; 行已滚走就不贴。</summary>
         internal async void LoadThumb(string path, ImageView thumb)
         {
-            if (_thumbs.TryGetValue(path, out var hit)) { thumb.SetImageBitmap(hit); return; }
-            if (_thumbFailed.Contains(path)) return;          // 解不出的不再反复尝试
+            lock (_thumbLock)
+            {
+                if (_thumbs.TryGetValue(path, out var hit)) { thumb.SetImageBitmap(hit); return; }
+                if (_thumbFailed.Contains(path)) return;          // 解不出的不再反复尝试
+            }
             if (thumb.Tag?.ToString() != path) return;        // 行已被复用成别的视频, 不解码
             var bmp = await DecodeThumb(path);
             if (bmp == null) return;
             if (thumb.Tag?.ToString() != path) return;        // 解码期间行已滚走, 不回贴
             thumb.SetImageBitmap(bmp);
+            ApplyThumbAspect(thumb, bmp);   // v24 ⑧: 图到了按真实比例校正宽度
+        }
+
+        // ================= v24 ⑧ 预览图等比填满行高、宽度自适应 =================
+
+        /// <summary>v24 ⑧ (老板令「必须等比填满行高, 宽度不够可以调整」): 按缩略图真实比例算宽——
+        /// 高度对齐行高, 宽=高×比例, 图正好填满整个框不露两条底色; 竖片太窄保底最小宽, 超宽封顶。
+        /// fixedHeightDp>0 (抽屉小行 42dp) 直接算; 行高动态 (首页行) 量到实际高再算, 没图先按 16:9 占位。</summary>
+        internal void ApplyThumbAspect(ImageView thumb, Bitmap? bmp, int fixedHeightDp = 0)
+        {
+            float aspect = bmp != null && bmp.Width > 0 && bmp.Height > 0 ? (float)bmp.Width / bmp.Height : 16f / 9f;
+            if (fixedHeightDp > 0)
+            {
+                SetThumbWidth(thumb, (int)(TaoUi.Dp(this, fixedHeightDp) * aspect), TaoUi.Dp(this, 48), TaoUi.Dp(this, 96));
+                return;
+            }
+            thumb.Post(() =>
+            {
+                int h = thumb.Height > 0 ? thumb.Height : TaoUi.Dp(this, 90);
+                SetThumbWidth(thumb, (int)(h * aspect), TaoUi.Dp(this, 56), TaoUi.Dp(this, 160));
+            });
+        }
+
+        private static void SetThumbWidth(ImageView thumb, int w, int min, int max)
+        {
+            if (thumb.LayoutParameters is LinearLayout.LayoutParams lp)
+            {
+                int cw = Math.Clamp(w, min, max);
+                if (lp.Width != cw) { lp.Width = cw; thumb.LayoutParameters = lp; }
+            }
         }
 
         // v3.13 预览图磁盘缓存: 解好的帧按路径哈希落 CacheDir, 重启/重扫后一进列表就有图, 不再每次重解
@@ -554,8 +884,11 @@ namespace TaoPlay.Phone
 
         private Task<Bitmap?> DecodeThumb(string path)
         {
-            if (_thumbs.TryGetValue(path, out var hit)) return Task.FromResult<Bitmap?>(hit);
-            if (_thumbFailed.Contains(path)) return Task.FromResult<Bitmap?>(null);
+            lock (_thumbLock)
+            {
+                if (_thumbs.TryGetValue(path, out var hit)) return Task.FromResult<Bitmap?>(hit);
+                if (_thumbFailed.Contains(path)) return Task.FromResult<Bitmap?>(null);
+            }
             lock (_thumbInFlightLock)
             {
                 if (_thumbInFlight.TryGetValue(path, out var inflight)) return inflight;
@@ -572,7 +905,10 @@ namespace TaoPlay.Phone
                 await _thumbGate.WaitAsync();
                 try
                 {
-                    if (_thumbs.TryGetValue(path, out var again)) return again;   // 双检: 排队期间别处已解出
+                    lock (_thumbLock)
+                    {
+                        if (_thumbs.TryGetValue(path, out var again)) return again;   // 双检: 排队期间别处已解出
+                    }
                     var disk = await System.Threading.Tasks.Task.Run(() => TryLoadThumbDisk(path));   // v3.16: 读盘+解码出主线程
                     if (disk != null) { CacheThumb(path, disk); return disk; }
 
@@ -625,7 +961,7 @@ namespace TaoPlay.Phone
                         }
                         catch { return null; }
                     });
-                    if (bmp == null) { _thumbFailed.Add(path); return null; }   // 全时间点解不出: 记入负缓存, 不再重试
+                    if (bmp == null) { lock (_thumbLock) { _thumbFailed.Add(path); } return null; }   // 全时间点解不出: 记入负缓存, 不再重试
                     SaveThumbDisk(path, bmp);
                     CacheThumb(path, bmp);
                     return bmp;
@@ -640,13 +976,16 @@ namespace TaoPlay.Phone
 
         private void CacheThumb(string path, Bitmap bmp)
         {
-            _thumbs[path] = bmp;
-            _thumbOrder.Enqueue(path);
-            while (_thumbOrder.Count > ThumbCacheMax)
+            lock (_thumbLock)
             {
-                var oldest = _thumbOrder.Dequeue();
-                if (_thumbOrder.Contains(oldest)) continue;   // 同路径重复入队时, 留最新一份
-                _thumbs.Remove(oldest);   // 逐出交给 GC 回收, 不强行 Recycle (可能还被显示着)
+                _thumbs[path] = bmp;
+                _thumbOrder.Enqueue(path);
+                while (_thumbOrder.Count > ThumbCacheMax)
+                {
+                    var oldest = _thumbOrder.Dequeue();
+                    if (_thumbOrder.Contains(oldest)) continue;   // 同路径重复入队时, 留最新一份
+                    _thumbs.Remove(oldest);   // 逐出交给 GC 回收, 不强行 Recycle (可能还被显示着)
+                }
             }
         }
 
@@ -739,8 +1078,25 @@ namespace TaoPlay.Phone
                 if (hr.Content is not LinearLayout ll || ll.ChildCount < 3) continue;
                 if (ll.GetChildAt(1) is not ImageView iv) continue;
                 var p = iv.Tag?.ToString();
-                if (p == null || _thumbs.ContainsKey(p) || _thumbFailed.Contains(p)) continue;
+                bool cached;
+                lock (_thumbLock) { cached = p != null && (_thumbs.ContainsKey(p) || _thumbFailed.Contains(p)); }
+                if (p == null || cached) continue;
                 LoadThumb(p, iv);
+            }
+            // v23: 抽屉列表可见行同步补图 (滚停不重走 GetView)
+            if (_drawerList != null && _drawerShown)
+            {
+                int dFirst = _drawerList.FirstVisiblePosition, dLast = _drawerList.LastVisiblePosition;
+                for (int i = dFirst; i <= dLast; i++)
+                {
+                    if (_drawerList.GetChildAt(i - dFirst) is not LinearLayout dr) continue;
+                    if (dr.GetChildAt(0) is not ImageView div) continue;
+                    var dp = div.Tag?.ToString();
+                    bool dCached;
+                    lock (_thumbLock) { dCached = dp != null && (_thumbs.ContainsKey(dp) || _thumbFailed.Contains(dp)); }
+                    if (dp == null || dCached) continue;
+                    LoadThumb(dp, div);
+                }
             }
             PreloadThumbs(last + 1, 24);   // v3.13 停稳后顺带预解下一段, 一划到就有图
         }

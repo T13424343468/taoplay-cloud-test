@@ -14,9 +14,13 @@ namespace TaoPlay.Phone.Model
         /// <summary>主题: FollowSystem / Light / Dark (旧三值, 桌面版沿用; 手机版已改用 TaoThemeId)</summary>
         public string ThemeMode { get; set; } = "FollowSystem";
 
-        /// <summary>Tao 系三象主题编号 (全系统一): 0=水墨(默认) 1=天灰 2=墨夜。
+        /// <summary>Tao 系三象主题编号 (全系统一): 0=水墨(默认) 1=天青 2=墨夜。
         /// 旧"浅色/深色"命名与实现退役; 越界按水墨处理。</summary>
         public int TaoThemeId { get; set; } = 0;
+
+        /// <summary>v25.1 (老板令「主题跟随系统自动设置」): 开=系统深浅色变化自动切主题
+        /// (系统浅色→水墨, 系统深色→墨夜); 手动换主题即自动关, 想再跟系统从菜单开回来。</summary>
+        public bool ThemeFollowSystem { get; set; } = true;
 
         /// <summary>截图保存位置 (桌面版)</summary>
         public string SnapshotFolder { get; set; } = "";
@@ -49,13 +53,14 @@ namespace TaoPlay.Phone.Model
         /// 关 = 进播放页竖屏持稳, 用全屏钮手动切横屏/还原, 陀螺仪不再打扰</summary>
         public bool AutoRotate { get; set; } = true;
 
-        /// <summary>AI 画质（v3.20.6 用户定: 默认智能自动）: 0=关 1=低档 2=中档 3=高档；
-        /// 真超分+插帧后台逐段增强写回，卡顿/发热自动让路。档位按设备分级提示。</summary>
-        public int AiEnhanceTier { get; set; } = 3;
+        /// <summary>v20 第9项: 首启密度基准 (界面等比缩放用)。首启拍板存档, 此后系统显示大小
+        /// 怎么改都以它为「中」; 0=未拍板 (首启时落当前密度)。</summary>
+        public float DensityRef { get; set; } = 0f;
 
-        /// <summary>AI 智能自动档 (v3.20.0; v3.20.6 用户定: 默认开): true=档位交给自动策略（按设备能力+实测性能定上限，
-        /// 热区/电量/功耗守卫仍生效）; false=用户手选档位为偏好上限。</summary>
-        public bool AiAutoGear { get; set; } = true;
+        /// <summary>TaoAura 画质引擎开关 (2026-12-06 引擎接入令, 契约「开关可加可不加」, 老板倾向加、默认关):
+        /// 开=解码器配引擎中间面, 帧经引擎加工后出画面; 关=解码直出视图面 (与 v25.3 行为逐位一致)。
+        /// 挂点随会话开站创建, 切开关后下一次起播生效。</summary>
+        public bool AuraEnabled { get; set; } = false;
 
         /// <summary>设置文件所在目录 (各端启动时注入, DAL 读写用)</summary>
         public static string BaseDir { get; set; } = "";

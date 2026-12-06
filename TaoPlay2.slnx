@@ -1,6 +1,5 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/TaoAura.Video/TaoAura.Video.csproj" />
     <Project Path="src/TaoPlay.App/TaoPlay.App.csproj" />
     <Project Path="src/TaoPlay.Phone/TaoPlay.Phone.csproj" />
     <Project Path="src/TaoPlay.Pipeline/TaoPlay.Pipeline.csproj" />

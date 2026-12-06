@@ -7,7 +7,4 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- 管线层：解码站→AI站→引擎站→渲染出口主路 + 落盘站旁路。纯逻辑，安卓挂点在 Platform 层实现。 -->
   </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../TaoAura.Video/TaoAura.Video.csproj" />
-  </ItemGroup>
 </Project>

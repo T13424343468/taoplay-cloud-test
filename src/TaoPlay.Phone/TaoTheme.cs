@@ -5,7 +5,7 @@ using TaoPlay.Phone.Model;
 namespace TaoPlay.Phone
 {
     /// <summary>
-    /// Tao 系三象主题 (手机版): 0=水墨(默认) / 1=天灰 / 2=墨夜, 编号语义全系统一。
+    /// Tao 系三象主题 (手机版): 0=水墨(默认) / 1=天青 / 2=墨夜, 编号语义全系统一。
     /// 色板数值以 TaoPlay.Phone.Model.TaoPalette 为唯一事实源 (亮度阶梯母本 TaoZip v59);
     /// 本类只负责映射为 Android 颜色并在启动即钉基调 (OnCreate 里先 Apply 再 BuildUi)。
     /// 换肤后整页 Recreate, 旧色不残留。
@@ -15,7 +15,7 @@ namespace TaoPlay.Phone
         /// <summary>当前生效色板 (启动与换肤时更新; 永不为空)</summary>
         public static TaoPalette Cur { get; private set; } = TaoPalette.Get(0);
 
-        /// <summary>主题名 (水墨/天灰/墨夜), 供界面显示</summary>
+        /// <summary>主题名 (水墨/天青/墨夜), 供界面显示</summary>
         public static string Name => Cur.Name;
 
         /// <summary>应用指定编号的主题; 越界按水墨 (预防性编码)</summary>
@@ -30,6 +30,10 @@ namespace TaoPlay.Phone
         {
             Apply(AppSettings.Current.TaoThemeId);
         }
+
+        /// <summary>v25.1 (老板令「主题跟随系统」): 跟随系统的主题编号 — 系统深色→墨夜(2), 系统浅色→水墨(0)。
+        /// 天青无深浅对应象, 不参与跟随映射。</summary>
+        public static int FollowSystemId(bool systemDark) => systemDark ? 2 : 0;
 
         /// <summary>保存主题编号到设置并落盘 (走调用方既有的串行落盘入口)</summary>
         public static void Persist(int id)

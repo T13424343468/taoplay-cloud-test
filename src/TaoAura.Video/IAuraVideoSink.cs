@@ -20,4 +20,8 @@ public interface IAuraVideoSink : IDisposable
 
     /// <summary>渲染线程心跳年龄毫秒（R1）：线程挂起（未抛异常）即持续增长，内核探针判据扩为 IsFailed||心跳超时。</summary>
     long HeartbeatAgeMs { get; }
+
+    /// <summary>AI 推理在班旗（2138 班甲）：真=渲染线程正跑 AI 推理（整帧直进单帧可达秒级~数十秒），
+    /// 属「忙」非「死」——内核探针据此放宽心跳判据，防慢帧被误判挂起摘引擎回直出（AI 标永不出现）。</summary>
+    bool StageBusy { get; }
 }

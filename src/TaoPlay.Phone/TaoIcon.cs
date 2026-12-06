@@ -13,6 +13,7 @@ namespace TaoPlay.Phone
         Home, Play, Pause, Prev, Next, Fullscreen, FullscreenExit,
         Lock, LockOpen, More, Back, Menu, Sort, Theme,
         Check, Close, Grid, Recent, Refresh, Gear, Info, Cast,
+        Sun, Speaker,   // v20: 亮度/音量竖条指示 (TaoLive 同款单色自绘)
     }
 
     /// <summary>
@@ -70,6 +71,8 @@ namespace TaoPlay.Phone
             IconKind.Refresh => "重扫",
             IconKind.Info => "信息",
             IconKind.Cast => "投屏",
+            IconKind.Sun => "亮度",
+            IconKind.Speaker => "音量",
             _ => k.ToString(),
         };
 
@@ -237,6 +240,33 @@ namespace TaoPlay.Phone
                     tri.Close();
                     p.SetStyle(Paint.Style.Fill);
                     c.DrawPath(tri, p);
+                    break;
+                }
+
+                case IconKind.Sun:
+                {
+                    // v20: 太阳=圆心+八向光线 (TaoLive 同款几何)
+                    p.SetStyle(Paint.Style.Fill);
+                    c.DrawCircle(12, 12, 4.2f, p);
+                    p.SetStyle(Paint.Style.Stroke);
+                    for (int i = 0; i < 8; i++)
+                    {
+                        c.Rotate(45f, 12, 12);
+                        c.DrawLine(12, 2.5f, 12, 5.5f, p);
+                    }
+                    break;
+                }
+
+                case IconKind.Speaker:
+                {
+                    // v20: 喇叭=音仓矩形+号筒梯形+一道声波弧 (TaoLive 同款几何)
+                    p.SetStyle(Paint.Style.Fill);
+                    c.DrawRect(4.5f, 9.2f, 7.5f, 14.8f, p);
+                    var horn = P(7.5f, 9.2f, 13.5f, 4.5f, 13.5f, 19.5f, 7.5f, 14.8f);
+                    horn.Close();
+                    c.DrawPath(horn, p);
+                    p.SetStyle(Paint.Style.Stroke);
+                    c.DrawArc(14.5f, 7.5f, 20.5f, 16.5f, -48f, 96f, false, p);
                     break;
                 }
 

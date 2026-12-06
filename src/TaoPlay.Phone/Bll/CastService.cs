@@ -28,23 +28,40 @@ namespace TaoPlay.Phone.Bll
     /// </summary>
     public static class CastService
     {
-        /// <summary>搜索局域网内支持 AVTransport 的设备 (约 2.5 秒)</summary>
-        public static async Task<List<CastDevice>> DiscoverAsync(int ms = 2500)
+        /// <summary>搜索局域网内支持 AVTransport 的设备 (约 3 秒)</summary>
+        public static async Task<List<CastDevice>> DiscoverAsync(int ms = 3000)
         {
             var found = new Dictionary<string, string>(); // location -> usn
             try
             {
                 using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
                 udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveTimeout, 500);
-                var req = string.Join("\r\n",
-                    "M-SEARCH * HTTP/1.1",
-                    "HOST: 239.255.255.250:1900",
-                    "MAN: \"ssdp:discover\"",
-                    "MX: 2",
-                    "ST: urn:schemas-upnp-org:service:AVTransport:1",
-                    "", "");
-                var bytes = Encoding.ASCII.GetBytes(req);
-                await udp.SendAsync(bytes, bytes.Length, new IPEndPoint(IPAddress.Parse("239.255.255.250"), 1900));
+                var target = new IPEndPoint(IPAddress.Parse("239.255.255.250"), 1900);
+                // v25.1 (老板真机反馈「搜不到设备」): 只发 AVTransport 一个 ST 很多电视不应答——
+                // 改四类 ST 各发两遍 (ssdp:all / rootdevice / MediaRenderer / AVTransport), 覆盖各品牌应答口径;
+                // 描述阶段再按 AVTransport 控制地址过滤, 非投屏设备自动淘汰。
+                string[] sts =
+                {
+                    "ssdp:all",
+                    "upnp:rootdevice",
+                    "urn:schemas-upnp-org:device:MediaRenderer:1",
+                    "urn:schemas-upnp-org:service:AVTransport:1",
+                };
+                foreach (var st in sts)
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var req = string.Join("\r\n",
+                            "M-SEARCH * HTTP/1.1",
+                            "HOST: 239.255.255.250:1900",
+                            "MAN: \"ssdp:discover\"",
+                            "MX: 2",
+                            $"ST: {st}",
+                            "", "");
+                        var bytes = Encoding.ASCII.GetBytes(req);
+                        await udp.SendAsync(bytes, bytes.Length, target);
+                    }
+                }
                 var deadline = DateTime.UtcNow.AddMilliseconds(ms);
                 while (DateTime.UtcNow < deadline)
                 {
@@ -61,15 +78,17 @@ namespace TaoPlay.Phone.Bll
                 }
             }
             catch (Exception ex) { AppLog.W($"[safe] 投屏 SSDP 搜索失败: {ex.Message}"); }
-            var devices = new List<CastDevice>();
-            foreach (var loc in found.Keys)
+            // v25.1: 描述并行拉, 多设备时不逐个排队等超时
+            var described = await Task.WhenAll(found.Keys.Select(async loc =>
             {
-                try
-                {
-                    var d = await DescribeAsync(loc);
-                    if (d != null && devices.All(x => x.ControlUrl != d.ControlUrl)) devices.Add(d);
-                }
-                catch (Exception ex) { AppLog.W($"[safe] 投屏设备描述失败 {loc}: {ex.Message}"); }
+                try { return await DescribeAsync(loc); }
+                catch (Exception ex) { AppLog.W($"[safe] 投屏设备描述失败 {loc}: {ex.Message}"); return null; }
+            }));
+            var devices = new List<CastDevice>();
+            foreach (var d in described)
+            {
+                if (d == null) continue;
+                if (devices.All(x => x.ControlUrl != d.ControlUrl)) devices.Add(d);
             }
             return devices;
         }

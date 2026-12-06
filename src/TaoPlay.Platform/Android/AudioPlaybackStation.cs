@@ -1,4 +1,5 @@
-﻿using Android.Media;
+﻿using System.Threading;
+using Android.Media;
 using PlatformLog = TaoPlay.Platform.PlatformLog;
 
 namespace TaoPlay.Platform.Android;
@@ -23,11 +24,22 @@ public sealed class AudioPlaybackStation : IDisposable
     private Encoding _encoding = Encoding.Pcm16bit;
     private long _basePtsUs;          // 本轮起播的第一个采样 PTS
     private bool _basePtsSet;
+    // 平滑时钟 (2026-12-05 真机"很强顿挫感"根因): PlaybackHeadPosition 按混音周期整块推进
+    // (一次跳几十毫秒), 直接当时钟会让视频帧调度跟着一跳一停。这里用系统时钟在两次推进
+    // 之间线性外推, 播放头追上来就校准锚点; seek/倍速/暂停时重锚。
+    // v18: 外推基准升级 AudioTimestamp 硬件时间戳——GetTimestamp 给出 {播放头帧位, 该帧位
+    // 对应的系统时刻} 对, 比播放头+当前时刻的组合准 (后者把整块推进的滞后算进时钟);
+    // 校准改迟滞口径: 偏差超 30ms 才重锚, 平时只信外推, 消除逐毫秒重锚造成的调度抖动。
+    private long _smoothAnchorNs = -1;    // 平滑锚点(系统时刻), -1=待重锚
+    private long _smoothAnchorPtsUs;      // 锚点对应的播放位置
+    private long _smoothPtsUs = -1;       // 上次输出的平滑位置 (保证时钟不倒退)
+    private readonly AudioTimestamp _tsProbe = new();   // 复用的时间戳探针 (只在锁内用)
+    private volatile bool _tsUntrusted;   // v19: 硬件时间戳经交叉对账判不可信后, 本会话永久回退播放头口径
     private volatile bool _eosIn;
     private volatile bool _eosOut;
     private volatile bool _paused;
     private float _speed = 1f;
-    private long _seekTargetUs = -1;  // 待执行的 seek（微秒）
+    private long _seekTargetUs = -1;  // 待执行的 seek（微秒；跨线程写读, Interlocked 保可见与原子）
     private bool _disposed;
     private AudioFocusRequestClass? _focusRequest;   // API 26+ 音频焦点
     private NoOpFocusListener? _focusListener;  // 旧接口音频焦点
@@ -47,7 +59,7 @@ public sealed class AudioPlaybackStation : IDisposable
     /// <summary>音频已播完（EOS 进+出都到齐）。</summary>
     public bool Finished => _eosIn && _eosOut;
 
-    /// <summary>当前播放位置（微秒，按 AudioTrack 播放头推算；未起播为 0）。</summary>
+    /// <summary>当前播放位置（微秒，按 AudioTimestamp 硬件时间戳推算并经系统时钟平滑；未起播为 0）。</summary>
     public long CurrentPtsUs
     {
         get
@@ -55,10 +67,65 @@ public sealed class AudioPlaybackStation : IDisposable
             lock (_lock)
             {
                 if (!_basePtsSet || _sampleRate <= 0) return _basePtsSet ? _basePtsUs : 0;
-                long head = 0;
-                try { head = _track?.PlaybackHeadPosition ?? 0; } catch (Exception ex) { PlatformLog.W($"音频播放头读取失败: {ex.GetType().Name} {ex.Message}"); }
-                var playedUs = head * 1_000_000L / _sampleRate;
-                return _basePtsUs + playedUs;
+                var nowNs = System.Diagnostics.Stopwatch.GetTimestamp() * 1_000_000_000L / System.Diagnostics.Stopwatch.Frequency;
+                // 采样: 硬件时间戳优先 (帧位+该帧位时刻成对取回), 失败回退播放头+当前时刻
+                long raw = 0, rawNs = 0;
+                bool haveTs = false;
+                try
+                {
+                    if (!_tsUntrusted && _track?.GetTimestamp(_tsProbe) == true && _tsProbe.NanoTime > 0)
+                    {
+                        // v19: 交叉对账——时间戳外推到当前的帧位与播放头帧位差超 300ms 即判不可信
+                        // (这台机器的 AudioTimestamp 会给出过去时刻的采样, 把锚点反复拽到过去)
+                        long head = _track?.PlaybackHeadPosition ?? 0;
+                        long tsFramesNow = _tsProbe.FramePosition + (long)((nowNs - _tsProbe.NanoTime) / 1e9 * _sampleRate);
+                        long diffFrames = tsFramesNow - head;
+                        if (head > 0 && Math.Abs(diffFrames) > _sampleRate * 300L / 1000)
+                        {
+                            _tsUntrusted = true;
+                            PlatformLog.W($"音频时间戳不可信(差{diffFrames * 1000L / _sampleRate}ms), 本会话回退播放头口径");
+                        }
+                        else
+                        {
+                            raw = _basePtsUs + _tsProbe.FramePosition * 1_000_000L / _sampleRate;
+                            rawNs = _tsProbe.NanoTime;
+                            haveTs = true;
+                        }
+                    }
+                    else { raw = 0; rawNs = 0; }
+                }
+                catch (Exception ex) { PlatformLog.W($"音频时间戳读取失败: {ex.GetType().Name} {ex.Message}"); raw = 0; rawNs = 0; }
+                if (!haveTs)
+                {
+                    long head = 0;
+                    try { head = _track?.PlaybackHeadPosition ?? 0; } catch (Exception ex) { PlatformLog.W($"音频播放头读取失败: {ex.GetType().Name} {ex.Message}"); }
+                    raw = _basePtsUs + head * 1_000_000L / _sampleRate;
+                    rawNs = nowNs;
+                }
+                bool playing = _track?.PlayState == PlayState.Playing;
+                if (!playing || _smoothAnchorNs < 0)
+                {
+                    // 未起播/暂停/刚 seek 或倍速: 锚到采样点, 不外推
+                    _smoothAnchorNs = nowNs;
+                    _smoothAnchorPtsUs = raw;
+                    _smoothPtsUs = raw;
+                    return raw;
+                }
+                // 锚点外推 + 斜率渐进收敛 (v19): 平滑值与最新采样外推到当前时刻的偏差超 30ms 时,
+                // 锚点一次只收回漂移的 1/4, 时钟永远平滑不跳变——v18 的整段重锚在这台机器上被
+                // 不可信时间戳反复触发, 叠加"时钟不倒退"钳制把时钟永久冻住 (慢动作根因)。
+                var smooth = _smoothAnchorPtsUs + (long)((nowNs - _smoothAnchorNs) / 1000.0 * _speed);
+                var rawNow = raw + (long)((nowNs - rawNs) / 1000.0 * _speed);
+                var drift = smooth - rawNow;
+                if (drift > 30_000 || drift < -30_000)
+                {
+                    _smoothAnchorNs = nowNs;
+                    _smoothAnchorPtsUs = smooth - drift / 4;
+                    smooth = smooth - drift / 4;
+                }
+                if (smooth < _smoothPtsUs) smooth = _smoothPtsUs;   // 时钟不倒退
+                _smoothPtsUs = smooth;
+                return smooth;
             }
         }
     }
@@ -108,7 +175,8 @@ public sealed class AudioPlaybackStation : IDisposable
             _codec.Configure(format, null, null, MediaCodecConfigFlags.None);
             _codec.Start();
 
-            _pumpThread = new Thread(PumpLoop) { IsBackground = true, Name = "TaoPlay-Audio" };
+            // v18: 音频泵线程同步提到 AboveNormal, 与出帧线程同口径防饿
+            _pumpThread = new Thread(PumpLoop) { IsBackground = true, Name = "TaoPlay-Audio", Priority = ThreadPriority.AboveNormal };
             _pumpThread.Start();
             return true;
         }
@@ -138,10 +206,11 @@ public sealed class AudioPlaybackStation : IDisposable
         {
             while (!_cts.IsCancellationRequested)
             {
-                if (_seekTargetUs >= 0)
+                var target = Interlocked.Read(ref _seekTargetUs);
+                if (target >= 0)
                 {
-                    DoSeek(_seekTargetUs);
-                    _seekTargetUs = -1;
+                    DoSeek(target);
+                    Interlocked.Exchange(ref _seekTargetUs, -1);
                 }
                 if (_paused)
                 {
@@ -185,7 +254,9 @@ public sealed class AudioPlaybackStation : IDisposable
                 {
                     _codec.ReleaseOutputBuffer(outId, false);
                     _eosOut = true;
-                    break;
+                    // EOS 后不退线程: 后续 seek 会复位 _eosIn/_eosOut, 线程得活着接上,
+                    // 否则「播完再 seek 回来音频永远无声」。出队 10ms 超时天然节流, 不空转。
+                    continue;
                 }
 
                 if (info.Size > 0)
@@ -346,6 +417,8 @@ public sealed class AudioPlaybackStation : IDisposable
             {
                 _basePtsUs = us;
                 _basePtsSet = true;
+                _smoothAnchorNs = -1;   // seek 后播放头复位, 平滑时钟重锚
+                _tsUntrusted = false;   // v19: seek 重开一局, 时间戳信任重新对账
                 _track?.Pause();
                 _track?.Flush();
                 if (IsPlaying) _track?.Play();
@@ -354,12 +427,11 @@ public sealed class AudioPlaybackStation : IDisposable
         catch (Exception ex) { PlatformLog.W($"音频站seek失败: {ex.GetType().Name} {ex.Message}"); }
     }
 
-    /// <summary>跳转到目标时刻（微秒），由泵线程在下一圈执行（避免与喂入竞争）。</summary>
+    /// <summary>跳转到目标时刻（微秒），由泵线程在下一圈执行（避免与喂入竞争）。
+    /// 泵线程每圈先处理 seek 再看暂停态, 暂停态的 seek 也会执行, 这里只管落目标。</summary>
     public void SeekTo(long us)
     {
-        _seekTargetUs = us;
-        // 泵线程可能正睡在暂停态: 踢一圈
-        if (_paused) { _seekTargetUs = us; }
+        Interlocked.Exchange(ref _seekTargetUs, us);
     }
 
     public void Pause()
@@ -381,6 +453,7 @@ public sealed class AudioPlaybackStation : IDisposable
     public void SetSpeed(float speed)
     {
         _speed = speed;
+        lock (_lock) { _smoothAnchorNs = -1; }   // 倍速切换后外推速率变化, 重锚
         if (_track is not null) ApplySpeed(speed);
     }
 

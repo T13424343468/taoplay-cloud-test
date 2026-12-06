@@ -17,7 +17,6 @@
     <Compile Remove="Android/*" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../TaoAura.Video/TaoAura.Video.csproj" />
     <ProjectReference Include="../TaoPlay.Pipeline/TaoPlay.Pipeline.csproj" />
   </ItemGroup>
 </Project>

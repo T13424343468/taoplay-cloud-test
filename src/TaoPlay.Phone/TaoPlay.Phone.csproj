@@ -10,25 +10,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- XA0141：libtaoai.so 为既有 NDK 产物（对齐 TaoLive AI 版），非 16K 页对齐提示仅面向 Android 16 前瞻，抑制之 -->
-    <NoWarn>$(NoWarn);XA0141</NoWarn>
     <!-- 界面层：沿用旧版定稿（三主题/全手势/排版图标），播放内核已按 2026-12-04 令换本地硬解新栈。 -->
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../TaoPlay.App/TaoPlay.App.csproj" />
     <ProjectReference Include="../TaoPlay.Platform/TaoPlay.Platform.csproj" />
+    <!-- TaoAura 画质引擎（2026-12-06 引擎接入令）：跨项目目录引用, 引擎唯一事实源（AI 版树同款引用方式） -->
+    <ProjectReference Include="../TaoAura.Video/TaoAura.Video.csproj" />
   </ItemGroup>
   <PropertyGroup>
     <AndroidManifest>Platforms\Android\AndroidManifest.xml</AndroidManifest>
   </PropertyGroup>
   <ItemGroup>
     <AndroidResource Include="Platforms\Android\Resources\**\*.png" />
-  </ItemGroup>
-  <ItemGroup>
-    <!-- AI 原生内核随包（2026-12-04 令，对齐 TaoLive AI 版口径）：JNI 声明 + arm64 内核库 + 模型资产。
-         库/模型缺失时调用侧 try/catch 关 AI 站，帧直通引擎，播放不受影响。 -->
-    <AndroidJavaSource Include="Jni/com/taolive/kernel/TaoAiJni.java" />
-    <!-- libtaoai.so 由 SDK 默认 **/*.so 通配收入包，不再显式声明（避免 XA4301 重复打包） -->
-    <AndroidAsset Include="Assets\taoai_models\**" />
   </ItemGroup>
 </Project>

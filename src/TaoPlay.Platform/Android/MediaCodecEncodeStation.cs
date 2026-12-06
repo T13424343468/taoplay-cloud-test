@@ -62,13 +62,15 @@ public sealed class MediaCodecEncodeStation : IDisposable
         }
         {
             var inBuf = _codec.GetInputBuffer(inId)!;
-            var n = Math.Min(framePayload.Length, inBuf.Capacity());
-            if (framePayload.Length > n)
+            if (framePayload.Length > inBuf.Capacity())
             {
-                // 负载超输入缓冲：截断会出花屏，如实计数落日志。
+                // 负载超输入缓冲：整帧真丢（截断拷入=花屏），空缓冲回队防输入缓冲泄漏饿死编码器。
                 DroppedFrames++;
-                PlatformLog.W($"编码帧负载 {framePayload.Length} 超输入缓冲 {n}，截断丢帧 #{DroppedFrames}");
+                PlatformLog.W($"编码帧负载 {framePayload.Length} 超输入缓冲 {inBuf.Capacity()}，整帧丢弃 #{DroppedFrames}");
+                _codec.QueueInputBuffer(inId, 0, 0, ptsUs, MediaCodecBufferFlags.None);
+                return null;
             }
+            var n = framePayload.Length;
             var tmp = new byte[n];
             framePayload.Span[..n].CopyTo(tmp);
             inBuf.Position(0);

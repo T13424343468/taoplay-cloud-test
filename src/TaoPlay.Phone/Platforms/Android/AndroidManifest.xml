@@ -3,5 +3,8 @@
   <!-- 授权口径对齐旧版 v3.22.4: 所有文件访问 (MANAGE_EXTERNAL_STORAGE), API<30 兜底读存储 -->
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+  <!-- v25.1 (老板真机反馈「投屏搜不到设备」): 清单漏 INTERNET 权限, SSDP 搜索包发不出去, 永远空手而归 -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <application android:icon="@mipmap/appicon" android:label="TaoPlay" />
 </manifest>
