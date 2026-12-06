@@ -364,9 +364,12 @@ jobs:
             sleep 3
             if python3 $UI alive; then pass S13_rotation; else fail S13_rotation "DEAD_AFTER_ROTATE"; fi
 
-            # S14 崩溃扫描: 全程无 FATAL
-            if adb logcat -d | grep -E "FATAL EXCEPTION|Force finishing activity.*taoplay2" | grep -v "System.*ui" ; then
-              fail S14_no_fatal_crash "FATAL_IN_LOGCAT"
+            # S14 崩溃扫描: 只认应用进程 FATAL (47603082158 实锤: 5 处 uiautomator dump 自身超时
+            # FATAL + 2 处系统 webview crashpad, 全非应用; 旧口径 logcat 有任何 FATAL 即红=误报)
+            if adb logcat -d | grep -E "FATAL EXCEPTION" -A 6 | grep -E "Process: *com.tao.taoplay2" ; then
+              fail S14_no_fatal_crash "APP_FATAL_IN_LOGCAT"
+            elif adb logcat -d | grep -E "Force finishing activity.*taoplay2" ; then
+              fail S14_no_fatal_crash "ACTIVITY_FORCE_FINISHED"
             else
               pass S14_no_fatal_crash
             fi
