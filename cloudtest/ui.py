@@ -114,7 +114,8 @@ def cmd_dismiss_anr():
         if tap_if_found(key):
             print("ANR_DISMISSED")
             return 0
-    print("ANR_NONE")
+    adb("shell", "input", "tap", "160", "415")   # dump 崩兜底: 320x640 实测 Wait 位 (47603082158 实锤 dump 超 5 处 FATAL)
+    print("ANR_DISMISSED_FALLBACK")
     return 0
 
 
