@@ -16,6 +16,6 @@
     <ProjectReference Include="../../src/TaoPlay.App/TaoPlay.App.csproj" />
     <ProjectReference Include="../../src/TaoPlay.Platform/TaoPlay.Platform.csproj" />
     <!-- TaoAura 画质引擎 (2026-12-06 引擎接入令): 直通零差异锚定断言用引擎纯逻辑半边 -->
-    <ProjectReference Include="/root/workspace/projects/3222696/stage3/TaoLive/src/TaoAura.Video/TaoAura.Video.csproj" />
+    <ProjectReference Include="../../src/TaoAura.Video/TaoAura.Video.csproj" />
   </ItemGroup>
 </Project>
